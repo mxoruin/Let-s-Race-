@@ -1,6 +1,8 @@
 package io.letsrace.game;
 
 import android.app.NativeActivity;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -11,6 +13,47 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
 public final class RaceActivity extends NativeActivity {
+    private SettingsDialog settings;
+    private ToneGenerator tone;
+
+    // Called from the Bevy app thread. Only touch the view hierarchy on the UI thread.
+    public void showSettings() {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || settings != null) return;
+            settings = new SettingsDialog(this);
+            settings.setOnDismissListener(dialog -> { settings = null; immersive(); });
+            settings.show();
+        });
+    }
+
+    public int[] readSettings() {
+        return Preferences.read(this).gameValues();
+    }
+
+    public void startSound() { playCue(ToneGenerator.TONE_PROP_BEEP); }
+    public void finishSound() { playCue(ToneGenerator.TONE_PROP_BEEP2); }
+
+    private void playCue(int cue) {
+        runOnUiThread(() -> {
+            if (isDestroyed()) return;
+            Preferences.Draft p = Preferences.read(this);
+            int volume = p.get(Preferences.MASTER) * p.get(Preferences.EFFECTS) / 100;
+            if (volume == 0) return;
+            try {
+                if (tone != null) tone.release();
+                tone = new ToneGenerator(AudioManager.STREAM_MUSIC, volume);
+                tone.startTone(cue, 220);
+            } catch (RuntimeException unavailable) {
+                tone = null;
+            }
+        });
+    }
+
+    @Override protected void onDestroy() {
+        if (settings != null) settings.dismiss();
+        if (tone != null) tone.release();
+        super.onDestroy();
+    }
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Window window = getWindow();

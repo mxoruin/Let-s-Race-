@@ -36,7 +36,10 @@ pub struct Car {
 }
 impl Car {
     pub fn tick(&mut self, input: Drive) {
-        if self.meters >= LENGTH {
+        self.advance(input, LENGTH);
+    }
+    pub fn advance(&mut self, input: Drive, finish: f32) {
+        if self.meters >= finish {
             return;
         }
         let dt = 1. / HZ as f32;
@@ -67,6 +70,21 @@ impl Car {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn second_lap_progresses() {
+        let mut car = Car {
+            meters: LENGTH,
+            ..Default::default()
+        };
+        car.advance(
+            Drive {
+                gas: true,
+                ..Default::default()
+            },
+            2. * LENGTH,
+        );
+        assert!(car.meters > LENGTH);
+    }
     #[test]
     fn closed_track() {
         for n in 0..1000 {

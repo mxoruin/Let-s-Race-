@@ -1,3 +1,10 @@
+## 0.1.3 • Native settings
+
+- Open Settings from the grid, pause menu or results. Switch tabs with the icon rail and tap Apply to save on this device. Closing discards unsaved edits.
+- Choose scenery density and a 30 or 60 FPS cap, show live FPS, select chase, hood or bumper view and adjust field of view.
+- Tune steering sensitivity, pedal and steering backgrounds, and volume for start and finish cues. Select 1, 2, 3 or 5 laps for the next run.
+- This preview does not include engine audio, music, cockpit, tilt, AI or advanced lighting. Frame caps are targets.
+
 ## 0.1.2 • Edge-to-edge landscape
 
 - Extend the game surface into the camera cutout area and hide system bars on launch and focus recovery.

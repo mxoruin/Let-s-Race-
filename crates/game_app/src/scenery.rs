@@ -111,7 +111,20 @@ fn coupe() -> Batch {
     m.block([0., 0.48, -2.21], [1.1, 0.22, 0.04], INK);
     m
 }
-fn circuit() -> Batch {
+#[derive(Component)]
+pub struct Track;
+pub fn refresh(
+    options: Res<settings::Options>,
+    mut mesh: Single<&mut Mesh3d, With<Track>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut previous: Local<Option<usize>>,
+) {
+    if *previous != Some(options.detail) {
+        mesh.0 = meshes.add(circuit(options.detail).mesh());
+        *previous = Some(options.detail);
+    }
+}
+fn circuit(detail: usize) -> Batch {
     let mut b = Batch::default();
     b.block([0., -0.6, 0.], [900., 1., 900.], 0x7db578);
     for i in 0..240 {
@@ -148,13 +161,13 @@ fn circuit() -> Batch {
             );
             strip(s * 10., 1.15, s * 10.4, 1.15, WHITE);
         }
-        if i % 3 == 0 {
+        if i % [9, 3, 2][detail] == 0 {
             let a = p(i, -17. - (i % 7) as f32, 0.);
             let h = 3. + (i % 5) as f32;
             b.block([a.x, 1., a.z], [0.42, 2., 0.42], INK);
             b.block([a.x, h * 0.6, a.z], [2.5, h * 0.8, 2.5], 0x227867);
         }
-        if i % 6 == 0 {
+        if i % [12, 6, 4][detail] == 0 {
             let a = p(i, -85. - (i % 17) as f32, 0.);
             let h = 8. + (i * 41 % 39) as f32;
             b.block(
@@ -192,10 +205,7 @@ pub fn setup(
         cull_mode: None,
         ..default()
     });
-    commands.spawn((
-        Mesh3d(meshes.add(circuit().mesh())),
-        MeshMaterial3d(paint.clone()),
-    ));
+    commands.spawn((Track, Mesh3d::default(), MeshMaterial3d(paint.clone())));
     commands.spawn((
         Vehicle,
         Mesh3d(meshes.add(coupe().mesh())),

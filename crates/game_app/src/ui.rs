@@ -22,11 +22,13 @@ enum Item {
     Clock,
     Pause,
     Retry,
+    Settings,
+    Fps,
 }
 use Item::*;
 
-const ACCENT: Color = Color::srgb(0.82, 1., 0.22);
-const DARK: Color = Color::srgba(0.025, 0.05, 0.09, 0.89);
+const ACCENT: Color = Color::srgb(0.855, 0.812, 0.624);
+const DARK: Color = Color::srgba(0.043, 0.047, 0.055, 0.89);
 
 #[derive(Component)]
 struct Panel(Item, [f32; 4]);
@@ -45,6 +47,8 @@ fn layout(mut commands: Commands) {
         (Clock, [4., 6., 31., 10.], 17.),
         (Pause, [82., 6., 15., 10.], 15.),
         (Retry, [4., 36., 28., 12.], 16.),
+        (Settings, [78., 6., 19., 10.], 15.),
+        (Fps, [43., 6., 14., 8.], 13.),
     ] {
         let [x, y, w, h] = rect;
         commands
@@ -61,7 +65,7 @@ fn layout(mut commands: Commands) {
                     ..default()
                 },
                 BackgroundColor(DARK),
-                BorderRadius::all(Val::Px(7.)),
+                BorderRadius::all(Val::Px(1.)),
             ))
             .with_child((
                 item,
@@ -77,7 +81,8 @@ fn layout(mut commands: Commands) {
 fn visible(i: Item, p: Phase) -> bool {
     match i {
         Retry => p == Paused,
-        Brand | Circuit | Title | Start => p != Driving,
+        Brand | Circuit | Title | Start | Settings => p != Driving,
+        Fps => true,
         _ => p == Driving,
     }
 }
@@ -86,6 +91,7 @@ fn input(
     touch: Res<Touches>,
     panels: Query<&Panel>,
     mut s: ResMut<Session>,
+    options: Res<settings::Options>,
 ) {
     s.controls = default();
     if !window.focused {
@@ -112,14 +118,23 @@ fn input(
             _ => (),
         }
     }
-    drive.steer = drive.steer.clamp(-1., 1.);
+    drive.steer = drive.steer.clamp(-1., 1.) * options.steer;
     let action = touch.iter_just_pressed().find_map(|f| hit(f.position()));
+    let open = touch
+        .iter_just_released()
+        .any(|f| hit(f.start_position()) == Some(Settings) && hit(f.position()) == Some(Settings));
     s.controls = drive;
+    if open {
+        settings::call("showSettings");
+        return;
+    }
     match action {
         Some(Pause) => s.phase = Paused,
         Some(Start | Retry) => {
             if s.phase != Paused || action == Some(Retry) {
                 s.car = default();
+                s.laps = options.laps;
+                settings::call("startSound");
             }
             s.phase = Driving;
         }
@@ -127,6 +142,8 @@ fn input(
     }
 }
 fn display(
+    options: Res<settings::Options>,
+    time: Res<Time<Real>>,
     window: Single<&Window>,
     mut scale: ResMut<UiScale>,
     s: Res<Session>,
@@ -146,7 +163,7 @@ fn display(
         _ => false,
     };
     for (panel, mut node, mut bg) in &mut panels {
-        let mode = if visible(panel.0, s.phase) {
+        let mode = if visible(panel.0, s.phase) && (panel.0 != Fps || options.fps) {
             Display::Flex
         } else {
             Display::None
@@ -154,7 +171,10 @@ fn display(
         if node.display != mode {
             node.display = mode;
         }
-        let color = if active(panel.0) { ACCENT } else { DARK };
+        let mut color = if active(panel.0) { ACCENT } else { DARK };
+        if matches!(panel.0, Gas | Brake | Left | Right) {
+            color = color.with_alpha(options.opacity);
+        }
         if bg.0 != color {
             bg.0 = color;
         }
@@ -174,6 +194,13 @@ fn display(
             fg.0 = color;
         }
         let text = match i {
+            Settings => "SETTINGS",
+            Fps => {
+                if options.fps {
+                    label.0 = format!("{:.0} FPS", 1. / time.delta_secs().max(0.001));
+                }
+                continue;
+            }
             Brand => "LET'S RACE",
             Circuit => "01    /    HARBOR OVAL",
             Title => match s.phase {
@@ -203,9 +230,11 @@ fn display(
                     format!("{:03.0} KM/H", s.car.speed * 3.6)
                 } else {
                     format!(
-                        "1 / 1     {:.1} s     {:.0}%",
+                        "{} / {}     {:.1} s     {:.0}%",
+                        (s.car.meters / LENGTH) as usize + 1,
+                        s.laps,
                         s.car.seconds,
-                        (100. * s.car.meters / LENGTH).min(100.)
+                        (100. * s.car.meters / (LENGTH * s.laps as f32)).min(100.)
                     )
                 };
                 if label.0 != v {

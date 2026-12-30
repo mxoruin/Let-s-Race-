@@ -10,7 +10,7 @@ Install the signed APK from [Releases](https://github.com/pihupihunehu-droid/Let
 
 - `crates/game_core` models the course in meters, the car's speed and lateral motion, boundary drag and lap clock. It has no graphics dependencies.
 - `crates/game_app` composes Bevy systems, the fixed 60 Hz simulation, chase camera, procedural meshes and touch UI. The simulation rate is independent of the display frame rate.
-- `android` hosts the native library in an immersive landscape NativeActivity. It requests no network permission.
+- `android` hosts the native library in an immersive landscape NativeActivity. Its Android settings dialog uses platform widgets, animation and private SharedPreferences. Bevy opens the dialog via JNI and reads applied values on focus gain. It requests no network permission.
 - `scripts` packages, aligns, signs, verifies and publishes previews. Keys live outside source control.
 
 ## Build on Linux x86_64
