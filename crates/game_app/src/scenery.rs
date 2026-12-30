@@ -1,5 +1,6 @@
 //! Bake flat shading into two indexed meshes, one static and one moving.
 use super::*;
+use crate::weather::Surface;
 use bevy::render::{
     mesh::Indices, render_asset::RenderAssetUsages, render_resource::PrimitiveTopology,
 };
@@ -174,6 +175,8 @@ pub fn refresh(
     mut mesh: Single<&mut Mesh3d, With<Track>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut previous: Local<Option<(bool, usize)>>,
+    mut surfaces: ResMut<Assets<Surface>>,
+    material: Single<&MeshMaterial3d<Surface>, With<Track>>,
 ) {
     if *paint != s.paint {
         car.0 = meshes.add(coupe(s.paint).mesh());
@@ -181,6 +184,9 @@ pub fn refresh(
     }
     let grid = s.phase == Phase::Grid;
     if *previous != Some((grid, options.detail)) {
+        if let Some(surface) = surfaces.get_mut(&material.0) {
+            surface.outdoors = if grid { 0. } else { 1. };
+        }
         mesh.0 = meshes.add(
             if grid {
                 garage::build()
@@ -195,12 +201,18 @@ pub fn refresh(
 mod garage;
 fn circuit(detail: usize) -> Batch {
     let mut b = Batch::default();
+    // Opaque sky enclosure. Vertex alpha tags sky and asphalt for the shader.
+    b.block([0., 0., 0.], [960.; 3], WHITE);
+    for c in &mut b.colors {
+        c[3] = 0.;
+    }
     b.block([0., -0.6, 0.], [900., 1., 900.], 0x688644);
     for i in 0..240 {
         let p = |j: i32, w: f32, h: f32| {
             let (x, z, _) = course(j as f32 * LENGTH / 240., w);
             Vec3::new(x, h, z)
         };
+        let road_start = b.colors.len();
         let mut strip = |w, h, u, v, c| {
             b.face(
                 [p(i, w, h), p(i, u, v), p(i + 1, u, v), p(i + 1, w, h)],
@@ -231,6 +243,9 @@ fn circuit(detail: usize) -> Batch {
             ] {
                 strip(s * 10., h, s * 10., h + 0.24, color);
             }
+        }
+        for c in &mut b.colors[road_start..road_start + 4] {
+            c[3] = 0.5;
         }
         for side in [-1., 1.] {
             if i % 2 == 0 {
@@ -279,24 +294,20 @@ fn circuit(detail: usize) -> Batch {
         }
     }
     for s in [-1., 1.] {
-        b.block([s * 8., 3., -4.], [0.55, 6., 0.55], INK);
+        b.block([s * 8., 3.8, -4.], [0.55, 7.6, 0.55], INK);
     }
-    b.block([0., 5.8, -4.], [17., 1.2, 0.66], INK);
+    b.block([0., 7.6, -4.], [17., 1.2, 0.66], INK);
     for i in -4..=4 {
-        b.block([i as f32 * 1.7, 5.8, -3.65], [1.3, 0.28, 0.04], 0xdacf9f);
+        b.block([i as f32 * 1.7, 7.6, -3.65], [1.3, 0.28, 0.04], 0xdacf9f);
     }
     b
 }
 pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut mats: ResMut<Assets<StandardMaterial>>,
+    mut mats: ResMut<Assets<Surface>>,
 ) {
-    let paint = mats.add(StandardMaterial {
-        unlit: true,
-        cull_mode: None,
-        ..default()
-    });
+    let paint = mats.add(Surface { outdoors: 0. });
     commands.spawn((Track, Mesh3d::default(), MeshMaterial3d(paint.clone())));
     commands.spawn((
         Vehicle,

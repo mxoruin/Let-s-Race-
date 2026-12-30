@@ -1,6 +1,7 @@
 mod scenery;
 mod settings;
 mod ui;
+mod weather;
 use bevy::prelude::*;
 use game_core::{course, Car, Drive, HZ, LENGTH};
 
@@ -35,6 +36,7 @@ fn main() {
         .init_resource::<settings::Options>()
         .insert_resource(bevy::winit::WinitSettings::mobile())
         .add_plugins(DefaultPlugins)
+        .add_plugins(weather::Evening)
         .add_plugins(ui::RaceUi)
         .add_systems(Startup, scenery::setup)
         .add_systems(FixedUpdate, simulate)

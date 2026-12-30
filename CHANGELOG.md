@@ -1,3 +1,9 @@
+## 0.1.5 • Evening drizzle
+
+- Pine Ridge now has a low setting sun, soft clouds, warm horizon haze and fine animated rain.
+- Scattered damp patches on the asphalt pick up sky and sunset highlights as the view changes.
+- The weather is visual only. Handling and the indoor garage are unchanged.
+
 ## 0.1.4 • Pine Ridge and the garage
 
 - Swipe across the garage to orbit the Vanta GT. Tap Paint to cycle Onyx, Ember and Ice for this session.
