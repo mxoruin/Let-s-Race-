@@ -1,0 +1,9 @@
+/target/
+/dist/
+.gradle/
+build/
+local.properties
+jniLibs/
+*.jks
+*.keystore
+*.env

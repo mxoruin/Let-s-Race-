@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/env.sh
+: "${BUILD_NUMBER:?Provide an increasing positive BUILD_NUMBER}"
+export BUILD_NUMBER
+keydir="${RACE_KEY_DIR:-$HOME/.config/lets-race}"
+apk=dist/release/lets-race-release.apk
+cargo test --locked -p game_core
+cargo ndk -t arm64-v8a -p 29 -o android/app/src/main/jniLibs build --locked -p game_app --lib --release
+(cd android && ./gradlew :app:assembleRelease)
+mkdir -p dist/release
+zipalign -P 16 -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk dist/aligned.apk
+apksigner sign --ks "$keydir/preview.jks" --ks-pass "file:$keydir/password" --out "$apk" dist/aligned.apk
+apksigner verify --verbose "$apk"
+zipalign -c -P 16 4 "$apk"
+test "$(stat -c%s "$apk")" -lt 100000000
+unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libgame_app.so
+sha256sum "$apk"

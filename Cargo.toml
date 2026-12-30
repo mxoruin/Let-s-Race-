@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[profile.release]
+opt-level = 1
+strip = "symbols"
+panic = "abort"
+codegen-units = 64
