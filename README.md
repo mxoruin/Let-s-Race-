@@ -1,6 +1,6 @@
 # Let's Race
 
-Offline Android circuit racer. The first milestone is a playable native rendering and input test on Harbor Oval. See [the full product plan](docs/PRD.md) for future milestones.
+Offline Android circuit racer. Swipe in the garage to inspect the Vanta GT, choose its paint and start a time trial at Pine Ridge. See [the full product plan](docs/PRD.md) for future milestones.
 
 ## Play the preview
 

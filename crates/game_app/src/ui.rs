@@ -24,6 +24,9 @@ enum Item {
     Retry,
     Settings,
     Fps,
+    Paint,
+    Garage,
+    Stats,
 }
 use Item::*;
 
@@ -36,16 +39,19 @@ struct Panel(Item, [f32; 4]);
 fn layout(mut commands: Commands) {
     for (item, rect, size) in [
         (Brand, [4., 6., 22., 10.], 21.),
-        (Circuit, [4., 53., 28., 8.], 13.),
-        (Title, [4., 61., 28., 14.], 27.),
-        (Start, [4., 78., 28., 15.], 21.),
+        (Circuit, [4., 83., 24., 11.], 14.),
+        (Title, [77., 24., 20., 10.], 18.),
+        (Stats, [77., 34., 20., 16.], 13.),
+        (Paint, [29., 83., 32., 11.], 14.),
+        (Garage, [4., 65., 24., 11.], 15.),
+        (Start, [73., 82., 24., 12.], 19.),
         (Left, [3., 72., 13., 21.], 32.),
         (Right, [17., 72., 13., 21.], 32.),
         (Gas, [84., 64., 13., 29.], 18.),
         (Brake, [70., 72., 13., 21.], 15.),
-        (Speed, [40., 80., 20., 12.], 22.),
+        (Speed, [76., 6., 21., 13.], 21.),
         (Clock, [4., 6., 31., 10.], 17.),
-        (Pause, [82., 6., 15., 10.], 15.),
+        (Pause, [4., 18., 14., 9.], 14.),
         (Retry, [4., 36., 28., 12.], 16.),
         (Settings, [78., 6., 19., 10.], 15.),
         (Fps, [43., 6., 14., 8.], 13.),
@@ -81,6 +87,8 @@ fn layout(mut commands: Commands) {
 fn visible(i: Item, p: Phase) -> bool {
     match i {
         Retry => p == Paused,
+        Paint | Stats => p == Grid,
+        Garage => matches!(p, Paused | Finish),
         Brand | Circuit | Title | Start | Settings => p != Driving,
         Fps => true,
         _ => p == Driving,
@@ -89,6 +97,8 @@ fn visible(i: Item, p: Phase) -> bool {
 fn input(
     window: Single<&Window>,
     touch: Res<Touches>,
+    mut gestures: EventReader<bevy::input::touch::TouchInput>,
+    mut swipe: Local<Option<(u64, f32)>>,
     panels: Query<&Panel>,
     mut s: ResMut<Session>,
     options: Res<settings::Options>,
@@ -101,14 +111,34 @@ fn input(
         return;
     }
     let size = window.size();
+    let phase = s.phase;
     let hit = |pos: Vec2| {
         let pos = pos / size * 100.;
         panels.iter().find_map(|Panel(i, [x, y, w, h])| {
-            (visible(*i, s.phase) && pos.x >= *x && pos.x < x + w && pos.y >= *y && pos.y < y + h)
+            (visible(*i, phase) && pos.x >= *x && pos.x < x + w && pos.y >= *y && pos.y < y + h)
                 .then_some(*i)
         })
     };
     let mut drive = Drive::default();
+    use bevy::input::touch::TouchPhase;
+    for event in gestures.read() {
+        if phase != Grid {
+            *swipe = None;
+            continue;
+        }
+        if event.phase == TouchPhase::Started && hit(event.position).is_none() {
+            *swipe = Some((event.id, event.position.x));
+        }
+        if let Some((id, last)) = *swipe {
+            if event.id == id {
+                s.orbit -= (event.position.x - last) / size.x * 5.;
+                *swipe = match event.phase {
+                    TouchPhase::Canceled | TouchPhase::Ended => None,
+                    _ => Some((id, event.position.x)),
+                };
+            }
+        }
+    }
     for finger in touch.iter() {
         match hit(finger.position()) {
             Some(Left) => drive.steer -= 1.,
@@ -129,6 +159,11 @@ fn input(
         return;
     }
     match action {
+        Some(Paint) => s.paint = (s.paint + 1) % 3,
+        Some(Garage) => {
+            s.phase = Grid;
+            s.car = default();
+        }
         Some(Pause) => s.phase = Paused,
         Some(Start | Retry) => {
             if s.phase != Paused || action == Some(Retry) {
@@ -202,7 +237,14 @@ fn display(
                 continue;
             }
             Brand => "LET'S RACE",
-            Circuit => "01    /    HARBOR OVAL",
+            Circuit => "01   /   PINE RIDGE",
+            Garage => "GARAGE",
+            Stats => "TOP   218 KM/H\n0-100   2.7 S",
+            Paint => [
+                "PAINT   /   ONYX   >",
+                "PAINT   /   EMBER   >",
+                "PAINT   /   ICE   >",
+            ][s.paint],
             Title => match s.phase {
                 Paused => "PAUSED",
                 Finish => {
@@ -212,7 +254,7 @@ fn display(
                     }
                     continue;
                 }
-                _ => "HOT LAP",
+                _ => "VANTA  GT",
             },
             Start => match s.phase {
                 Paused => "RESUME   >",

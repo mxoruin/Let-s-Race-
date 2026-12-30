@@ -1,3 +1,10 @@
+## 0.1.4 • Pine Ridge and the garage
+
+- Swipe across the garage to orbit the Vanta GT. Tap Paint to cycle Onyx, Ember and Ice for this session.
+- Start a time trial at Pine Ridge. The original oval now has forest banks, steel rails and a wider chase view.
+- Return to the garage from pause or results. The garage and track replace each other in memory.
+- Early procedural art preview. Realistic vehicle interiors, full handling and device performance validation are still in development.
+
 ## 0.1.3 • Native settings
 
 - Open Settings from the grid, pause menu or results. Switch tabs with the icon rail and tap Apply to save on this device. Closing discards unsaved edits.

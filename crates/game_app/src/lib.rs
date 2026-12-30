@@ -19,6 +19,8 @@ struct Session {
     controls: Drive,
     phase: Phase,
     laps: usize,
+    orbit: f32,
+    paint: usize,
 }
 
 #[derive(Component)]
@@ -61,7 +63,6 @@ fn follow(
     mut lens: Single<&mut Projection, With<Camera3d>>,
     mut vehicle: Single<&mut Transform, With<Vehicle>>,
     mut cam: Single<&mut Transform, (With<Camera3d>, Without<Vehicle>)>,
-    time: Res<Time>,
 ) {
     let (x, z, yaw) = course(s.car.meters, s.car.lane);
     let pivot = Vec3::new(x, 0., z);
@@ -78,16 +79,16 @@ fn follow(
     }
     let (eye, target) = match s.phase {
         Phase::Grid => {
-            let t = 0.8 + 0.3 * (time.elapsed_secs() * 0.32).sin();
+            let t = 0.95 + s.orbit;
             (
-                Vec3::new(6. * t.sin(), 1.7, -6. * t.cos()),
-                Vec3::new(1.1, 0.65, 1.1),
+                Vec3::new(5.8 * t.sin(), 1.65, -5.8 * t.cos()),
+                Vec3::new(0.55 * t.cos(), 0.7, 0.55 * t.sin()),
             )
         }
         Phase::Finish => (Vec3::new(4.5, 2., 5.), Vec3::Y * 0.5),
         _ if options.camera == 1 => (Vec3::new(0., 1.16, -1.45), Vec3::new(0., 0.88, -9.)),
         _ if options.camera == 2 => (Vec3::new(0., 0.6, -2.36), Vec3::new(0., 0.62, -9.)),
-        _ => (Vec3::new(0., 3.2, 7.3), Vec3::new(0., 0.55, -4.)),
+        _ => (Vec3::new(0., 3.65, 9.5), Vec3::new(0., 0.95, -4.)),
     };
     **cam =
         Transform::from_translation(pivot + rot * eye).looking_at(pivot + rot * target, Vec3::Y);
