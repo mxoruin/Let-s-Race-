@@ -1,6 +1,7 @@
 //! Bake flat shading into two indexed meshes, one static and one moving.
 use super::*;
 use crate::weather::Surface;
+use bevy::render::mesh::MeshAabb;
 use bevy::render::{
     mesh::Indices, render_asset::RenderAssetUsages, render_resource::PrimitiveTopology,
 };
@@ -168,6 +169,8 @@ fn coupe(paint: usize) -> Batch {
 #[derive(Component)]
 pub struct Track;
 pub fn refresh(
+    mut commands: Commands,
+    track: Single<Entity, With<Track>>,
     options: Res<settings::Options>,
     s: Res<Session>,
     mut car: Single<&mut Mesh3d, (With<Vehicle>, Without<Track>)>,
@@ -187,14 +190,18 @@ pub fn refresh(
         if let Some(surface) = surfaces.get_mut(&material.0) {
             surface.outdoors = if grid { 0. } else { 1. };
         }
-        mesh.0 = meshes.add(
-            if grid {
-                garage::build()
-            } else {
-                circuit(options.detail)
-            }
-            .mesh(),
-        );
+        let scene = if grid {
+            garage::build()
+        } else {
+            circuit(options.detail)
+        }
+        .mesh();
+        // Bevy only auto-computes bounds for entities without an Aabb.
+        // Replace the garage bounds before the next visibility pass.
+        commands
+            .entity(*track)
+            .insert(scene.compute_aabb().expect("scene has vertices"));
+        mesh.0 = meshes.add(scene);
         *previous = Some((grid, options.detail));
     }
 }

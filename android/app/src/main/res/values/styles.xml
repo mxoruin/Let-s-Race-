@@ -1,0 +1,8 @@
+<resources>
+    <style name="RaceBase" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@drawable/loading</item>
+        <item name="android:statusBarColor">#101113</item>
+        <item name="android:navigationBarColor">#101113</item>
+    </style>
+    <style name="RaceLaunch" parent="RaceBase"/>
+</resources>

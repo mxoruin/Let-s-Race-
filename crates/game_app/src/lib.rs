@@ -29,8 +29,8 @@ struct Vehicle;
 
 #[bevy_main]
 fn main() {
-    App::new()
-        .insert_resource(ClearColor(Color::srgb_u8(126, 199, 230)))
+    let mut app = App::new();
+    app.insert_resource(ClearColor(Color::srgb_u8(126, 199, 230)))
         .insert_resource(Time::<Fixed>::from_hz(HZ))
         .init_resource::<Session>()
         .init_resource::<settings::Options>()
@@ -42,8 +42,35 @@ fn main() {
         .add_systems(FixedUpdate, simulate)
         .add_systems(PreUpdate, settings::sync)
         .add_systems(Update, (follow, scenery::refresh))
-        .add_systems(Last, settings::pace)
-        .run();
+        .add_systems(Last, settings::pace);
+    use bevy::render::{Render, RenderApp, RenderSet};
+    app.sub_app_mut(RenderApp)
+        .add_systems(Render, loading_complete.in_set(RenderSet::Cleanup));
+    app.run();
+}
+
+fn loading_complete(
+    cache: Res<bevy::render::render_resource::PipelineCache>,
+    views: Query<&bevy::render::camera::ExtractedCamera>,
+    mut sent: Local<bool>,
+    mut ready: Local<bool>,
+) {
+    if *sent {
+        return;
+    }
+    if views.is_empty()
+        || cache.pipelines().next().is_none()
+        || cache.waiting_pipelines().next().is_some()
+    {
+        *ready = false;
+        return;
+    }
+    // Let a frame using the compiled pipelines reach the surface before removing the cover.
+    if *ready {
+        settings::call("garageReady");
+        *sent = true;
+    }
+    *ready = true;
 }
 
 fn simulate(mut session: ResMut<Session>) {

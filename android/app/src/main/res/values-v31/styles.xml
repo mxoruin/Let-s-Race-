@@ -1,0 +1,7 @@
+<resources>
+    <style name="RaceLaunch" parent="RaceBase">
+        <item name="android:windowSplashScreenBackground">#101113</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/loading_text</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
+</resources>

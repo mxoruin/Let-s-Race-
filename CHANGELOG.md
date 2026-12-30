@@ -1,3 +1,8 @@
+## 0.1.6 • Track visibility and startup
+
+- Refresh scene bounds when swapping the garage and circuit or changing scenery detail. Turning away from the garage no longer makes the renderer discard the entire track.
+- Replace the Android launch icon with a matching gold loading screen. Keep the loading cover in place until the renderer has a camera and compiled pipelines.
+
 ## 0.1.5 • Evening drizzle
 
 - Pine Ridge now has a low setting sun, soft clouds, warm horizon haze and fine animated rain.
