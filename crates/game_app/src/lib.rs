@@ -1,3 +1,6 @@
+mod audio;
+mod hud;
+mod rivals;
 mod scenery;
 mod settings;
 mod ui;
@@ -22,6 +25,9 @@ struct Session {
     laps: usize,
     orbit: f32,
     paint: usize,
+    rivals: [Car; 5],
+    count: usize,
+    camera: usize,
 }
 
 #[derive(Component)]
@@ -38,11 +44,14 @@ fn main() {
         .add_plugins(DefaultPlugins)
         .add_plugins(weather::Evening)
         .add_plugins(ui::RaceUi)
+        .add_plugins(hud::Hud)
+        .add_systems(Startup, rivals::spawn)
+        .add_systems(Update, rivals::draw)
         .add_systems(Startup, scenery::setup)
         .add_systems(FixedUpdate, simulate)
         .add_systems(PreUpdate, settings::sync)
         .add_systems(Update, (follow, scenery::refresh))
-        .add_systems(Last, settings::pace);
+        .add_systems(Last, (audio::update, settings::pace).chain());
     use bevy::render::{Render, RenderApp, RenderSet};
     app.sub_app_mut(RenderApp)
         .add_systems(Render, loading_complete.in_set(RenderSet::Cleanup));
@@ -79,16 +88,18 @@ fn simulate(mut session: ResMut<Session>) {
     }
     let input = session.controls;
     let distance = session.laps as f32 * LENGTH;
+    rivals::advance(&mut session, distance);
     session.car.advance(input, distance);
     if session.car.meters >= distance {
         session.phase = Phase::Finish;
-        settings::call("finishSound");
     }
 }
 
 fn follow(
     s: Res<Session>,
     options: Res<settings::Options>,
+    time: Res<Time>,
+    mut blend: Local<Option<(Vec3, Vec3, usize, f32, Vec3, Vec3)>>,
     mut lens: Single<&mut Projection, With<Camera3d>>,
     mut vehicle: Single<&mut Transform, With<Vehicle>>,
     mut cam: Single<&mut Transform, (With<Camera3d>, Without<Vehicle>)>,
@@ -115,9 +126,23 @@ fn follow(
             )
         }
         Phase::Finish => (Vec3::new(4.5, 2., 5.), Vec3::Y * 0.5),
-        _ if options.camera == 1 => (Vec3::new(0., 1.16, -1.45), Vec3::new(0., 0.88, -9.)),
-        _ if options.camera == 2 => (Vec3::new(0., 0.6, -2.36), Vec3::new(0., 0.62, -9.)),
+        _ if s.camera == 1 => (Vec3::new(0., 1.16, -1.45), Vec3::new(0., 0.88, -9.)),
+        _ if s.camera == 2 => (Vec3::new(0., 0.6, -2.36), Vec3::new(0., 0.62, -9.)),
         _ => (Vec3::new(0., 3.65, 9.5), Vec3::new(0., 0.95, -4.)),
+    };
+    let (eye, target) = if racing {
+        let b = blend.get_or_insert((eye, target, s.camera, 1., eye, target));
+        if b.2 != s.camera {
+            *b = (b.4, b.5, s.camera, 0., b.4, b.5);
+        }
+        b.3 = (b.3 + time.delta_secs() / 0.22).min(1.);
+        let t = b.3 * b.3 * (3. - 2. * b.3);
+        b.4 = b.0.lerp(eye, t);
+        b.5 = b.1.lerp(target, t);
+        (b.4, b.5)
+    } else {
+        *blend = None;
+        (eye, target)
     };
     **cam =
         Transform::from_translation(pivot + rot * eye).looking_at(pivot + rot * target, Vec3::Y);

@@ -52,6 +52,9 @@ const INK: u32 = 0x111823;
 const RED: u32 = 0xaa3031;
 const WHITE: u32 = 0xfff9ea;
 
+pub fn rival_mesh() -> Mesh {
+    coupe(2).mesh()
+}
 fn coupe(paint: usize) -> Batch {
     let mut m = Batch::default();
     let body = [0x333743, 0xe64221, 0xcbd6e3][paint];

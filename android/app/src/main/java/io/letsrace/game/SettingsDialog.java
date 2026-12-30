@@ -60,7 +60,8 @@ final class SettingsDialog extends Dialog {
         return bg;
     }
     private void button(View v,Runnable action){
-        v.setOnClickListener(t->action.run());
+        v.setSoundEffectsEnabled(false);
+        v.setOnClickListener(t->{host.clickSound();action.run();});
         v.setOnTouchListener((target,e)->{
             float scale=e.getActionMasked()==MotionEvent.ACTION_DOWN?.88f:1;
             if(e.getActionMasked()!=MotionEvent.ACTION_MOVE)
@@ -189,7 +190,7 @@ final class SettingsDialog extends Dialog {
     }
     private final Runnable saved=()->{apply.setText("APPLY");apply.setBackgroundColor(GOLD);};
     private void save(){
-        values.save(host);host.startSound();notifyUser("Settings saved");
+        values.save(host);host.applySound(values);notifyUser("Settings saved");
         apply.removeCallbacks(saved);apply.setText("✓ APPLIED");apply.setBackgroundColor(WHITE);
         apply.postDelayed(saved,1200);
     }
@@ -246,7 +247,7 @@ final class SettingsDialog extends Dialog {
                 slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
                     public void onProgressChanged(SeekBar s,int v,boolean user){if(user)change(k,v);}
                     public void onStartTrackingTouch(SeekBar s){s.animate().scaleY(1.25f).setDuration(160);}
-                    public void onStopTrackingTouch(SeekBar s){s.animate().scaleY(1).setDuration(160);}
+                    public void onStopTrackingTouch(SeekBar s){s.animate().scaleY(1).setDuration(160);host.clickSound();}
                 });
                 control.addView(slider,weight(1));control.addView(value,px(46),MATCH_PARENT);
             }

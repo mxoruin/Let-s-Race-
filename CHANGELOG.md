@@ -1,3 +1,10 @@
+## 0.1.7 • Carbon Gold HUD and race audio
+
+- Live Bevy minimap, position, lap, speed, RPM, gears and optional FPS. Quick Race adds five basic computer drivers. Time Trial stays solo.
+- Wheel, steering buttons or tilt, simultaneous pedals and handbrake, camera switching and automatic or manual transmission. Use Controls to adjust layout, sensitivity and haptics.
+- Original synthesized motor, transmission, tyres, wet asphalt, rail contact, rainfall, wind, menus and finish effects. Audio sliders independently adjust engine, environment and effects.
+- Tested on Android 14 emulation. Physical hardware, sustained frame pacing and steering feel still need validation. Rivals follow the course without vehicle-to-vehicle collision physics.
+
 ## 0.1.6 • Track visibility and startup
 
 - Refresh scene bounds when swapping the garage and circuit or changing scenery detail. Turning away from the garage no longer makes the renderer discard the entire track.

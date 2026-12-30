@@ -4,7 +4,12 @@ pub struct RaceUi;
 impl Plugin for RaceUi {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, layout)
-            .add_systems(PreUpdate, input.after(bevy::input::InputSystem))
+            .add_systems(
+                PreUpdate,
+                input
+                    .after(bevy::input::InputSystem)
+                    .before(hud::driving_input),
+            )
             .add_systems(Update, display);
     }
 }
@@ -14,16 +19,8 @@ enum Item {
     Circuit,
     Title,
     Start,
-    Left,
-    Right,
-    Gas,
-    Brake,
-    Speed,
-    Clock,
-    Pause,
     Retry,
     Settings,
-    Fps,
     Paint,
     Garage,
     Stats,
@@ -45,16 +42,8 @@ fn layout(mut commands: Commands) {
         (Paint, [29., 83., 32., 11.], 14.),
         (Garage, [4., 65., 24., 11.], 15.),
         (Start, [73., 82., 24., 12.], 19.),
-        (Left, [3., 72., 13., 21.], 32.),
-        (Right, [17., 72., 13., 21.], 32.),
-        (Gas, [84., 64., 13., 29.], 18.),
-        (Brake, [70., 72., 13., 21.], 15.),
-        (Speed, [76., 6., 21., 13.], 21.),
-        (Clock, [4., 6., 31., 10.], 17.),
-        (Pause, [4., 18., 14., 9.], 14.),
         (Retry, [4., 36., 28., 12.], 16.),
         (Settings, [78., 6., 19., 10.], 15.),
-        (Fps, [43., 6., 14., 8.], 13.),
     ] {
         let [x, y, w, h] = rect;
         commands
@@ -90,8 +79,6 @@ fn visible(i: Item, p: Phase) -> bool {
         Paint | Stats => p == Grid,
         Garage => matches!(p, Paused | Finish),
         Brand | Circuit | Title | Start | Settings => p != Driving,
-        Fps => true,
-        _ => p == Driving,
     }
 }
 fn input(
@@ -119,7 +106,7 @@ fn input(
                 .then_some(*i)
         })
     };
-    let mut drive = Drive::default();
+
     use bevy::input::touch::TouchPhase;
     for event in gestures.read() {
         if phase != Grid {
@@ -139,24 +126,20 @@ fn input(
             }
         }
     }
-    for finger in touch.iter() {
-        match hit(finger.position()) {
-            Some(Left) => drive.steer -= 1.,
-            Some(Right) => drive.steer += 1.,
-            Some(Gas) => drive.gas = true,
-            Some(Brake) => drive.brake = true,
-            _ => (),
-        }
+    if phase == Driving {
+        return;
     }
-    drive.steer = drive.steer.clamp(-1., 1.) * options.steer;
     let action = touch.iter_just_pressed().find_map(|f| hit(f.position()));
     let open = touch
         .iter_just_released()
         .any(|f| hit(f.start_position()) == Some(Settings) && hit(f.position()) == Some(Settings));
-    s.controls = drive;
+
     if open {
         settings::call("showSettings");
         return;
+    }
+    if action.is_some() {
+        settings::call("clickSound");
     }
     match action {
         Some(Paint) => s.paint = (s.paint + 1) % 3,
@@ -164,12 +147,13 @@ fn input(
             s.phase = Grid;
             s.car = default();
         }
-        Some(Pause) => s.phase = Paused,
+
         Some(Start | Retry) => {
             if s.phase != Paused || action == Some(Retry) {
                 s.car = default();
                 s.laps = options.laps;
-                settings::call("startSound");
+                rivals::reset(&mut s, &options);
+                settings::call("ignition");
             }
             s.phase = Driving;
         }
@@ -177,28 +161,21 @@ fn input(
     }
 }
 fn display(
-    options: Res<settings::Options>,
     time: Res<Time<Real>>,
+    mut fade: Local<f32>,
     window: Single<&Window>,
-    mut scale: ResMut<UiScale>,
     s: Res<Session>,
-    mut panels: Query<(&Panel, &mut Node, &mut BackgroundColor)>,
+    mut panels: Query<(&Panel, &mut Node, &mut BackgroundColor, &mut Transform)>,
     mut labels: Query<(&Item, &mut Text, &mut TextColor)>,
 ) {
-    let factor = (window.width() / 800.).min(window.height() / 400.);
-    if factor > 0. && scale.0 != factor {
-        scale.0 = factor;
-    }
-    let active = |i| match i {
-        Start | Brand => true,
-        Gas => s.controls.gas,
-        Brake => s.controls.brake,
-        Left => s.controls.steer < 0.,
-        Right => s.controls.steer > 0.,
-        _ => false,
+    let active = |i| matches!(i, Start | Brand);
+    *fade = if s.phase == Driving {
+        0.
+    } else {
+        (*fade + time.delta_secs() / 0.16).min(1.)
     };
-    for (panel, mut node, mut bg) in &mut panels {
-        let mode = if visible(panel.0, s.phase) && (panel.0 != Fps || options.fps) {
+    for (panel, mut node, mut bg, mut tr) in &mut panels {
+        let mode = if visible(panel.0, s.phase) {
             Display::Flex
         } else {
             Display::None
@@ -207,8 +184,16 @@ fn display(
             node.display = mode;
         }
         let mut color = if active(panel.0) { ACCENT } else { DARK };
-        if matches!(panel.0, Gas | Brake | Left | Right) {
-            color = color.with_alpha(options.opacity);
+        if s.phase == Paused {
+            color = color.with_alpha(color.alpha() * *fade);
+        }
+        let scale = Vec3::splat(if s.phase == Paused {
+            0.94 + 0.06 * *fade
+        } else {
+            1.
+        });
+        if tr.scale != scale {
+            tr.scale = scale;
         }
         if bg.0 != color {
             bg.0 = color;
@@ -230,12 +215,6 @@ fn display(
         }
         let text = match i {
             Settings => "SETTINGS",
-            Fps => {
-                if options.fps {
-                    label.0 = format!("{:.0} FPS", 1. / time.delta_secs().max(0.001));
-                }
-                continue;
-            }
             Brand => "LET'S RACE",
             Circuit => "01   /   PINE RIDGE",
             Garage => "GARAGE",
@@ -262,28 +241,6 @@ fn display(
                 _ => "START   >",
             },
             Retry => "RESTART",
-            Pause => "PAUSE",
-            Left => "<",
-            Right => ">",
-            Gas => "GAS",
-            Brake => "BRAKE",
-            Speed | Clock => {
-                let v = if *i == Speed {
-                    format!("{:03.0} KM/H", s.car.speed * 3.6)
-                } else {
-                    format!(
-                        "{} / {}     {:.1} s     {:.0}%",
-                        (s.car.meters / LENGTH) as usize + 1,
-                        s.laps,
-                        s.car.seconds,
-                        (100. * s.car.meters / (LENGTH * s.laps as f32)).min(100.)
-                    )
-                };
-                if label.0 != v {
-                    label.0 = v;
-                }
-                continue;
-            }
         };
         if label.0 != text {
             label.0 = text.into();

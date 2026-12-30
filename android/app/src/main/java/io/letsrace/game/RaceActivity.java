@@ -7,7 +7,7 @@ import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.content.res.ColorStateList;
 import android.media.AudioManager;
-import android.media.ToneGenerator;
+import android.hardware.*;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -17,9 +17,13 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
-public final class RaceActivity extends NativeActivity {
+public final class RaceActivity extends NativeActivity implements SensorEventListener {
     private SettingsDialog settings;
-    private ToneGenerator tone;
+    private GameAudio audio;
+    private SensorManager sensors;
+    private volatile int tilt;
+    private volatile boolean haptic;
+    private volatile int[] safe=new int[4];
     private Dialog loading;
 
     private void showLoading() {
@@ -58,43 +62,69 @@ public final class RaceActivity extends NativeActivity {
     public void showSettings() {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed() || settings != null) return;
+            audio.cue(RaceMixer.OPEN);
             settings = new SettingsDialog(this);
-            settings.setOnDismissListener(dialog -> { settings = null; immersive(); });
+            settings.setOnDismissListener(dialog -> { settings = null; audio.cue(RaceMixer.CLOSE); immersive(); });
             settings.show();
         });
     }
 
     public int[] readSettings() {
-        return Preferences.read(this).gameValues();
+        int[] values=Preferences.read(this).gameValues();
+        System.arraycopy(safe,0,values,20,4);
+        return values;
     }
-
-    public void startSound() { playCue(ToneGenerator.TONE_PROP_BEEP); }
-    public void finishSound() { playCue(ToneGenerator.TONE_PROP_BEEP2); }
-
-    private void playCue(int cue) {
-        runOnUiThread(() -> {
-            if (isDestroyed()) return;
-            Preferences.Draft p = Preferences.read(this);
-            int volume = p.get(Preferences.MASTER) * p.get(Preferences.EFFECTS) / 100;
-            if (volume == 0) return;
-            try {
-                if (tone != null) tone.release();
-                tone = new ToneGenerator(AudioManager.STREAM_MUSIC, volume);
-                tone.startTone(cue, 220);
-            } catch (RuntimeException unavailable) {
-                tone = null;
-            }
-        });
+    public void audioFrame(int word){audio.frame=word;}
+    public int tiltValue(){return tilt;}
+    public void orbitSound(){audio.cue(RaceMixer.SWIPE);}
+    public void ignition(){audio.cue(RaceMixer.IGNITION);}
+    public void clickSound(){
+        audio.cue(RaceMixer.CLICK);
+        if(haptic) runOnUiThread(()->getWindow().getDecorView().performHapticFeedback(
+            android.view.HapticFeedbackConstants.VIRTUAL_KEY));
     }
-
+    void applySound(Preferences.Draft draft){
+        audio.volumes(draft); audio.cue(RaceMixer.APPLY); configureSensors(draft);
+    }
+    private void configureSensors(Preferences.Draft d){
+        haptic=d.get(Preferences.HAPTIC)==1;
+        sensors.unregisterListener(this);tilt=0;
+        if(d.get(Preferences.STEER)==2){
+            Sensor gravity=sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
+            if(gravity==null)gravity=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if(gravity!=null)sensors.registerListener(this,gravity,SensorManager.SENSOR_DELAY_GAME);
+        }
+    }
+    public void onAccuracyChanged(Sensor sensor,int accuracy){}
+    public void onSensorChanged(SensorEvent event){
+        int rotation=getWindowManager().getDefaultDisplay().getRotation();
+        float axis=rotation==1?-event.values[1]:rotation==3?event.values[1]:
+            rotation==2?event.values[0]:-event.values[0];
+        tilt=Math.round(tilt*.65f+Math.max(-1000,Math.min(1000,axis*190))*.35f);
+    }
+    @Override protected void onResume(){
+        super.onResume();audio.resume();configureSensors(Preferences.read(this));
+    }
+    @Override protected void onPause(){
+        sensors.unregisterListener(this);tilt=0;audio.pause();super.onPause();
+    }
     @Override protected void onDestroy() {
         if (loading != null) loading.dismiss();
         if (settings != null) settings.dismiss();
-        if (tone != null) tone.release();
+        audio.destroy();
         super.onDestroy();
     }
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        audio=new GameAudio(this);
+        sensors=getSystemService(SensorManager.class);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((v,insets)->{
+            android.view.DisplayCutout c=insets.getDisplayCutout();
+            safe=c==null?new int[4]:new int[]{c.getSafeInsetLeft(),c.getSafeInsetTop(),
+                c.getSafeInsetRight(),c.getSafeInsetBottom()};
+            return v.onApplyWindowInsets(insets);
+        });
         Window window = getWindow();
         WindowManager.LayoutParams params = window.getAttributes();
         params.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30

@@ -1,4 +1,5 @@
 //! Deterministic, renderer-independent handling for the test oval.
+pub mod layout;
 use std::f32::consts::PI;
 pub const RADIUS: f32 = 44.;
 pub const STRAIGHT: f32 = 108.;
@@ -25,6 +26,11 @@ pub struct Drive {
     pub gas: bool,
     pub brake: bool,
     pub steer: f32,
+    pub handbrake: bool,
+    pub manual: bool,
+    pub assist: f32,
+    pub throttle: f32,
+    pub brake_gain: f32,
 }
 #[derive(Default, Clone, Copy)]
 pub struct Car {
@@ -33,8 +39,21 @@ pub struct Car {
     pub meters: f32,
     pub seconds: f32,
     pub lateral: f32,
+    pub gear: i8,
+    pub rpm: f32,
 }
+const LIMIT: [f32; 8] = [0., 48., 81., 117., 150., 178., 201., 224.];
 impl Car {
+    pub fn shift(&mut self, delta: i8) {
+        let gear = (self.gear + delta).clamp(-1, 7);
+        if gear < 0 && self.speed > 0.3 || gear > 0 && self.speed < -0.3 {
+            return;
+        }
+        if gear > 0 && self.speed * 3.6 > LIMIT[gear as usize] * 1.12 {
+            return;
+        }
+        self.gear = gear;
+    }
     pub fn tick(&mut self, input: Drive) {
         self.advance(input, LENGTH);
     }
@@ -43,22 +62,88 @@ impl Car {
             return;
         }
         let dt = 1. / HZ as f32;
-        let thrust = if input.brake {
-            -24.
-        } else if input.gas {
-            11.
+        let kph = self.speed.abs() * 3.6;
+        if !input.manual {
+            if kph < 1. && !input.gas && !input.brake {
+                self.gear = 0;
+            } else if kph < 1. && input.brake && !input.gas {
+                self.gear = -1;
+            } else if self.gear <= 0 && self.speed >= 0. && input.gas {
+                self.gear = 1;
+            } else if self.gear > 0 && self.gear < 7 && kph > LIMIT[self.gear as usize] * 0.96 {
+                self.gear += 1;
+            } else if self.gear > 1 && kph < LIMIT[self.gear as usize - 1] * 0.78 {
+                self.gear -= 1;
+            }
+        }
+        let reverse = self.gear < 0;
+        let limit = if reverse {
+            32.
         } else {
-            -2.5
+            LIMIT[self.gear as usize]
         };
-        self.speed = (self.speed + dt * (thrust - 0.003 * self.speed * self.speed)).max(0.);
-        let bend = self.meters % (LENGTH / 2.) >= STRAIGHT;
+        let throttle = if input.throttle > 0. {
+            input.throttle
+        } else {
+            1.
+        };
+        let brake = if input.brake_gain > 0. {
+            input.brake_gain
+        } else {
+            1.
+        };
+        let powered = if reverse && !input.manual {
+            input.brake && !input.gas
+        } else {
+            input.gas && !input.brake
+        };
+        let braking = if reverse && !input.manual {
+            input.gas
+        } else {
+            input.brake
+        };
+        let mut force = if powered && self.gear != 0 && kph < limit {
+            if reverse {
+                -5. * throttle
+            } else {
+                11. * throttle
+            }
+        } else {
+            0.
+        };
+        force -= 0.003 * self.speed * self.speed.abs();
+        self.speed += force * dt;
+        let drag = if braking {
+            24. * brake
+        } else if !powered {
+            2.5
+        } else {
+            0.
+        };
+        self.speed = self.speed.signum()
+            * (self.speed.abs() - dt * (drag + if input.handbrake { 15. } else { 0. })).max(0.);
+        let target = if self.gear == 0 {
+            if input.gas {
+                6300.
+            } else {
+                850.
+            }
+        } else {
+            850. + 6550. * (kph / limit).min(1.)
+        };
+        self.rpm += (target - self.rpm) * 0.18;
+        let bend = self.meters.rem_euclid(LENGTH / 2.) >= STRAIGHT;
         let drift = if bend {
             self.speed * self.speed * 0.003
         } else {
             0.
         };
-        self.lateral += (input.steer * 8. - drift - self.lateral) * dt * 7.;
-        self.lane += self.lateral * dt * self.speed.min(1.);
+        self.lateral += (input.steer * (if input.handbrake { 12. } else { 8. })
+            - drift * (1. - input.assist)
+            - self.lateral)
+            * dt
+            * 7.;
+        self.lane += self.lateral * dt * self.speed.abs().min(1.);
         if self.lane.abs() > 5.5 {
             self.speed *= 0.987;
             self.lane = self.lane.clamp(-5.5, 5.5);
@@ -70,6 +155,42 @@ impl Car {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn transmission() {
+        let mut car = Car::default();
+        let gas = Drive {
+            gas: true,
+            manual: true,
+            ..Default::default()
+        };
+        car.tick(gas);
+        assert_eq!(car.speed, 0.);
+        car.shift(-1);
+        car.tick(gas);
+        assert!(car.speed < 0.);
+        let mut car = Car::default();
+        for _ in 0..900 {
+            car.advance(
+                Drive {
+                    gas: true,
+                    assist: 1.,
+                    ..Default::default()
+                },
+                LENGTH * 3.,
+            );
+        }
+        assert_eq!(car.gear, 7);
+        assert!(car.rpm > 5000.);
+        let speed = car.speed;
+        car.advance(
+            Drive {
+                handbrake: true,
+                ..Default::default()
+            },
+            LENGTH * 3.,
+        );
+        assert!(car.speed < speed);
+    }
     #[test]
     fn second_lap_progresses() {
         let mut car = Car {
@@ -102,7 +223,7 @@ mod tests {
             c.tick(Drive {
                 gas: true,
                 steer: -1.,
-                brake: false,
+                ..Default::default()
             });
             assert!(c.lane.abs() <= 5.5);
         }
@@ -125,7 +246,7 @@ mod tests {
             c.tick(Drive {
                 gas: true,
                 brake: true,
-                steer: 0.,
+                ..Default::default()
             });
         }
         assert_eq!(c.speed, 0.);
