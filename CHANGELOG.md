@@ -1,3 +1,9 @@
+## 0.1.12 • Victory
+
+- Finish the final lap to reveal the native Victory reels, gold impact sweep and finish sound. Tap to continue to the timer, retry and garage actions.
+- Settings now animates over the existing game frame without the separate engine blackout.
+- Low graphics shortens the reels and skips the flash and sweep. Disabled system animations show the settled title immediately.
+
 ## 0.1.11 • Solo pause menu
 
 - Pause over the track with a shaded backdrop, staggered menu, gold Resume sweep and live lap, progress and elapsed time.

@@ -38,15 +38,9 @@ fn abs() -> Node {
 pub(super) fn spawn(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
-    mut fonts: ResMut<Assets<Font>>,
+    fonts: Res<Typefaces>,
 ) {
-    let bold = fonts.add(
-        Font::try_from_bytes(include_bytes!("../../fonts/DejaVuSans-Bold.ttf").to_vec()).unwrap(),
-    );
-    let italic = fonts.add(
-        Font::try_from_bytes(include_bytes!("../../fonts/DejaVuSans-BoldOblique.ttf").to_vec())
-            .unwrap(),
-    );
+    let Typefaces { bold, italic } = &*fonts;
     for p in [
         Shade,
         Mode,

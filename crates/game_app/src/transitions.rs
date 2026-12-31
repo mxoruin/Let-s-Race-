@@ -18,7 +18,7 @@ impl Plugin for Navigation {
 pub enum Effect {
     #[default]
     Fade,
-    Blur,
+    Settings,
     Warp,
     Push,
     Resume,
@@ -27,7 +27,7 @@ impl Effect {
     fn durations(self) -> (f32, f32) {
         match self {
             Self::Fade => (220., 280.),
-            Self::Blur => (110., 150.),
+            Self::Settings => (0., 0.),
             Self::Warp => (190., 230.),
             Self::Push => (250., 350.),
             Self::Resume => (150., 0.),
@@ -41,7 +41,7 @@ pub struct Transition {
     elapsed: f32,
     reverse: bool,
     incoming: bool,
-    settings: bool,
+
     pub cover: f32,
     pub zoom: f32,
     pub offset: Vec2,
@@ -56,18 +56,21 @@ impl Transition {
         }
         *self = Self {
             target: Some(target),
-            effect: if o.low && e != Effect::Resume {
+            effect: if o.low && !matches!(e, Effect::Resume | Effect::Settings) {
                 Effect::Fade
             } else {
                 e
             },
             reverse: target == Phase::Grid,
-            settings: e == Effect::Blur,
+
             ..default()
         };
-        if self.settings {
-            self.reverse = false;
+        if self.dialog_open() {
+            settings::call("showSettings");
         }
+    }
+    pub fn dialog_open(&self) -> bool {
+        self.effect == Effect::Settings
     }
     pub fn pause_alpha(&self) -> f32 {
         if self.effect == Effect::Resume {
@@ -88,10 +91,18 @@ fn step(
         t.start(Phase::Finish, Effect::Fade, &o);
     }
     let Some(target) = t.target else { return };
-    if !window.focused {
-        if t.settings && t.incoming {
-            return;
+    // The dialog owns the entire fade. Keep the scene stable underneath it.
+    if t.dialog_open() {
+        if !window.focused {
+            t.incoming = true;
+        } else if t.incoming || t.elapsed > 2. {
+            *t = default();
+        } else {
+            t.elapsed += time.delta_secs();
         }
+        return;
+    }
+    if !window.focused {
         if s.phase == Phase::Driving {
             s.phase = Phase::Paused;
         }
@@ -103,19 +114,15 @@ fn step(
     if !t.incoming && (o.reduced || t.elapsed >= out) {
         t.incoming = true;
         t.elapsed = 0.;
-        if t.settings {
-            settings::call("showSettings");
-        } else {
-            if target == Phase::Grid || target == Phase::Driving && t.effect != Effect::Resume {
-                s.car = default();
-                s.laps = o.laps;
-                s.camera = o.camera as usize;
-                if target == Phase::Driving {
-                    settings::call("ignition");
-                }
+        if target == Phase::Grid || target == Phase::Driving && t.effect != Effect::Resume {
+            s.car = default();
+            s.laps = o.laps;
+            s.camera = o.camera as usize;
+            if target == Phase::Driving {
+                settings::call("ignition");
             }
-            s.phase = target;
         }
+        s.phase = target;
     }
     if o.reduced || t.incoming && t.elapsed >= entry {
         *t = default();
@@ -130,13 +137,15 @@ fn step(
     let direction = if t.reverse ^ t.incoming { -k } else { k };
     match t.effect {
         Effect::Warp => t.offset.x = direction * 0.05,
-        Effect::Blur => t.offset.y = direction * 0.033,
+
         Effect::Push => t.zoom = if t.incoming { -0.03 * k } else { 0.08 * k },
         _ => (),
     }
 }
 #[derive(Component)]
 struct Cover(bool);
+#[derive(Resource)]
+pub struct WarpTexture(pub Handle<Image>);
 fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let mut pixels = Vec::with_capacity(256 * 128 * 4);
     for j in 0..128 {
@@ -168,6 +177,7 @@ fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     ));
+    commands.insert_resource(WarpTexture(texture.clone()));
     for warp in [false, true] {
         let mut layer = commands.spawn((
             Cover(warp),
@@ -200,7 +210,11 @@ fn draw(
         return;
     }
     for (Cover(warp), mut node, mut bg, image) in &mut layers {
-        if !t.busy() || t.effect == Effect::Resume || *warp && t.effect != Effect::Warp {
+        if !t.busy()
+            || t.dialog_open()
+            || t.effect == Effect::Resume
+            || *warp && t.effect != Effect::Warp
+        {
             node.display = Display::None;
             continue;
         }

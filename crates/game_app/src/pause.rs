@@ -194,7 +194,7 @@ fn input(
     }
     match action {
         Some(Resume) => nav.start(Phase::Driving, Effect::Resume, &o),
-        Some(Settings) => nav.start(Phase::Paused, Effect::Blur, &o),
+        Some(Settings) => nav.start(Phase::Paused, Effect::Settings, &o),
         Some(Restart | Exit) => {
             m.pending = action;
             m.dialog = 0.;

@@ -61,7 +61,7 @@ final class SettingsDialog extends Dialog {
     @Override public void onBackPressed(){
         if (closing) return;
         closing=true;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        // Keep consuming input until the last frame of the exit animation.
         slide(findViewById(android.R.id.content),false);
     }
 
@@ -94,7 +94,7 @@ final class SettingsDialog extends Dialog {
     }
     private void button(View v,Runnable action){
         v.setSoundEffectsEnabled(false);
-        v.setOnClickListener(t->{host.clickSound();action.run();});
+        v.setOnClickListener(t->{if (!closing){host.clickSound();action.run();}});
         v.setOnTouchListener((target,e)->{
             float scale=e.getActionMasked()==MotionEvent.ACTION_DOWN?.88f:1;
             if(e.getActionMasked()!=MotionEvent.ACTION_MOVE)
@@ -115,7 +115,12 @@ final class SettingsDialog extends Dialog {
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         w.setAttributes(params);
         w.setWindowAnimations(0);
-        w.setBackgroundDrawable(new ColorDrawable(LOADING_BACKGROUND));
+        w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        w.setNavigationBarContrastEnforced(false);
+        if(Build.VERSION.SDK_INT>=30) w.setDecorFitsSystemWindows(false);
         w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_FULLSCREEN |
@@ -189,7 +194,9 @@ final class SettingsDialog extends Dialog {
             Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         bubble.bottomMargin=px(60);root.addView(toast,bubble);
         setContentView(root);render();
-        slide(findViewById(android.R.id.content),true);
+        View content=findViewById(android.R.id.content);
+        content.setAlpha(0f);
+        content.post(()->{if(!closing && content.isAttachedToWindow()) slide(content,true);});
     }
     private void render(){
         title.setText(NAMES[tab]+" Settings");

@@ -156,14 +156,16 @@ pub fn resize(
     });
 }
 pub fn sync(
+    nav: Res<crate::transitions::Transition>,
     window: Single<&Window>,
     mut focused: Local<bool>,
     mut previous_size: Local<Vec2>,
     mut options: ResMut<Options>,
     mut camera: Single<&mut Camera, With<Camera3d>>,
 ) {
-    if camera.is_active != window.focused {
-        camera.is_active = window.focused;
+    let render = window.focused || nav.dialog_open();
+    if camera.is_active != render {
+        camera.is_active = render;
     }
     if window.focused && (!*focused || *previous_size != window.size()) {
         *previous_size = window.size();

@@ -66,8 +66,8 @@ final class RaceMixer {
         int mode=f&3, changed=f^last;
         if(last>=0){
             if((changed&3)!=0){
-                if(mode==3)cue(FINISH);
-                else if(mode==2)cue(CLOSE);
+                // The victory reel sends FINISH when the last letter settles.
+                if(mode==2)cue(CLOSE);
                 else if(mode==0 || (last&3)==2)cue(OPEN);
             }
             if((changed&(3<<25))!=0)cue(PAINT);

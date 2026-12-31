@@ -79,6 +79,7 @@ fn visible(i: Item, p: Phase) -> bool {
 }
 pub(super) fn input(
     mut nav: ResMut<Transition>,
+    mut ceremony: ResMut<victory::Ceremony>,
     window: Single<&Window>,
     touch: Res<Touches>,
     mut gestures: EventReader<bevy::input::touch::TouchInput>,
@@ -95,6 +96,15 @@ pub(super) fn input(
         *settings_finger = None;
         if !window.focused && s.phase == Driving {
             s.phase = Paused;
+        }
+        return;
+    }
+    if s.phase == Finish && !ceremony.dismissed {
+        gestures.clear();
+        *settings_finger = None;
+        if touch.iter_just_pressed().next().is_some() && ceremony.ready() {
+            ceremony.dismissed = true;
+            settings::call("clickSound");
         }
         return;
     }
@@ -143,7 +153,7 @@ pub(super) fn input(
 
     if open {
         *settings_finger = None;
-        nav.start(phase, Effect::Blur, &options);
+        nav.start(phase, Effect::Settings, &options);
         return;
     }
     if action.is_some() {

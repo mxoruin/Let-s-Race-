@@ -79,6 +79,7 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
     public void audioFrame(int word){audio.frame=word;}
     public int tiltValue(){return tilt;}
     public void orbitSound(){audio.cue(RaceMixer.SWIPE);}
+    public void victoryImpact(){audio.cue(RaceMixer.FINISH);}
     public void ignition(){audio.cue(RaceMixer.IGNITION);}
     public void clickSound(){
         audio.cue(RaceMixer.CLICK);

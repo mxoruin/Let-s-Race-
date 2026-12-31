@@ -6,6 +6,7 @@ mod settings;
 mod theme;
 mod transitions;
 mod ui;
+mod victory;
 mod weather;
 use bevy::prelude::*;
 use game_core::{course, Car, Drive, HZ, LENGTH};
@@ -48,6 +49,8 @@ fn main() {
         .add_plugins(hud::Hud)
         .add_plugins(pause::PauseMenu)
         .add_plugins(transitions::Navigation)
+        .add_plugins(victory::Victory)
+        .add_systems(PreStartup, theme::load_fonts)
         .add_systems(Startup, scenery::setup)
         .add_systems(FixedUpdate, simulate)
         .add_systems(PreUpdate, (settings::resize, settings::sync).chain())
