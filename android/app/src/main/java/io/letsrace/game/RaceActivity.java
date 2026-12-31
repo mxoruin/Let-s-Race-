@@ -90,6 +90,10 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
     }
     public int profileRender(){return getIntent().getBooleanExtra("profile_render",false) || getSharedPreferences("lr-settings-v1",MODE_PRIVATE).getInt("FPS",0)==2?1:0;}
     public int surfaceSize(){ return surface; }
+    public int graphicsLevel(){return getIntent().getIntExtra("LEVEL",0);}
+    public int captureTick(){return getIntent().getIntExtra("capture_frame",-1)+1;}
+    public int captureReady(){return captureReady?1:0;}
+    private volatile boolean captureReady;
     public int displayHz(){return Math.round(getWindowManager().getDefaultDisplay().getRefreshRate());}
     public void loadingStage(int value) {
         runOnUiThread(()->{
@@ -115,7 +119,7 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
         cover.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
             View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
         loader=new LoadingView(this,()->{
-            if(loading!=null){loading.dismiss();loading=null;loader=null;}
+            if(loading!=null){loading.dismiss();loading=null;loader=null;captureReady=true;}
         });
         loading.setContentView(loader);
         loading.show();

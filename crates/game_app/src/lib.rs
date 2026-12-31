@@ -9,6 +9,7 @@ mod theme;
 mod transitions;
 mod ui;
 mod victory;
+mod visuals;
 mod weather;
 use bevy::prelude::*;
 use game_core::{course, Car, Drive, HZ, LENGTH};
@@ -77,6 +78,7 @@ fn main() {
         .add_systems(First, settings::pace.before(bevy::time::TimeSystem))
         .add_systems(Last, audio::update);
     app.add_plugins(performance::FrameReport);
+    visuals::install(&mut app);
     use bevy::render::{Render, RenderApp, RenderSet};
     app.sub_app_mut(RenderApp)
         .add_systems(Render, loading_complete.in_set(RenderSet::Cleanup));
@@ -142,8 +144,12 @@ fn loading_complete(
     *ready = true;
 }
 
-fn simulate(mut session: ResMut<Session>, t: Res<transitions::Transition>) {
-    if t.busy() || session.phase != Phase::Driving {
+fn simulate(
+    mut session: ResMut<Session>,
+    t: Res<transitions::Transition>,
+    capture: Res<visuals::Capture>,
+) {
+    if capture.frame.is_some() || t.busy() || session.phase != Phase::Driving {
         return;
     }
     let input = session.controls;

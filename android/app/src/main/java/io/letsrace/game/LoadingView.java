@@ -48,7 +48,7 @@ final class LoadingView extends View {
         try{tag="v"+context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName;}
         catch(android.content.pm.PackageManager.NameNotFoundException e){tag="";}
         version=tag;
-        Collections.shuffle(Arrays.asList(messages));
+        Collections.shuffle(Arrays.asList(messages),new java.util.Random(0x4c525f31L));
         for(int i=0;i<9;i++){
             int n=8+i%4;
             if(i==3){letters[i]=new String[]{".","-",":","'"};continue;}

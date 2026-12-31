@@ -562,6 +562,6 @@ pub fn setup(
         Camera3d::default(),
         Msaa::Off,
         bevy::pbr::ShadowFilteringMethod::Hardware2x2,
-        bevy::core_pipeline::tonemapping::Tonemapping::None,
+        crate::visuals::output(),
     ));
 }

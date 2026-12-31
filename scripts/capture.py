@@ -1,0 +1,76 @@
+"""Freeze a deterministic native race on an installed Android emulator build."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import time
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--level", type=int, choices=range(10), default=0)
+parser.add_argument("--seconds", type=float, default=0)
+parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL","emulator-5554"))
+parser.add_argument("--avd", help="Boot this AVD headlessly if the selected emulator is offline")
+parser.add_argument("--apk", type=Path, help="Install or update the preview before capture")
+parser.add_argument("--out", type=Path)
+args = parser.parse_args()
+if not 0 <= args.seconds <= 600:
+    parser.error("seconds must be between 0 and 600")
+frame = round(args.seconds * 60)
+target = args.out or Path(f"level-{args.level}-frame-{frame}.png")
+package = "io.letsrace.game"
+
+
+def adb(*cmd, raw=False, timeout=30):
+    data = subprocess.check_output(["adb","-s",args.serial,*cmd],timeout=timeout)
+    return data if raw else data.decode(errors="replace").strip()
+
+
+def wait_for(check, reason, seconds=120):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if result := check():
+            return result
+        time.sleep(0.5)
+    raise SystemExit(reason)
+
+
+if args.avd and args.serial not in subprocess.check_output(["adb","devices"],text=True):
+    port = args.serial.removeprefix("emulator-")
+    if not port.isdecimal():
+        parser.error("--avd requires an emulator serial")
+    subprocess.Popen(["emulator","-avd",args.avd,"-port",port,"-no-window","-no-audio",
+                      "-gpu","lavapipe","-no-snapshot"],stdout=subprocess.DEVNULL,
+                     stderr=subprocess.STDOUT,start_new_session=True)
+adb("wait-for-device",timeout=120)
+wait_for(lambda: adb("shell","getprop","sys.boot_completed")=="1","Android boot timeout")
+if args.apk:
+    adb("install","--no-incremental","-r",str(args.apk),timeout=180)
+adb("shell","am","start","-S","-n",package+"/.RaceActivity",
+    "--ei","LEVEL",str(args.level),"--ei","capture_frame",str(frame))
+pid = wait_for(lambda: adb("shell","pidof "+package+" || true"),"Game did not start",20)
+
+
+def ready():
+    if adb("shell","pidof "+package+" || true") != pid:
+        raise SystemExit("Game exited before capture. Check adb logcat.")
+    log = adb("logcat","-d","--pid="+pid)
+    marker = f"LR_CAPTURE_READY frame={frame} level={args.level} "
+    return next((line for line in reversed(log.splitlines()) if marker in line),None)
+
+
+print(wait_for(ready,"Capture timed out. Check installed build and asset downloads.",180))
+previous = None
+
+
+def stable_png():
+    global previous
+    image = adb("exec-out","screencap","-p",raw=True)
+    if image.startswith(b"\x89PNG") and image == previous:
+        return image
+    previous = image
+
+
+png = wait_for(stable_png,"Frame did not settle. Check for system overlays.",30)
+target.parent.mkdir(parents=True,exist_ok=True)
+target.write_bytes(png)
+print(target.resolve())

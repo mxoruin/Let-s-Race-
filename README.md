@@ -74,6 +74,18 @@ Keep the device, display refresh rate, graphics preset, camera and car fixed bet
 
 ## Dusk lighting
 
-[Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) by Greg Zaal and Jarod Guest, Poly Haven, CC0. The source panorama is stored at `public/dusk.hdr`. Cargo decodes the Radiance file and bakes a sky map, three GGX reflection levels and cosine-weighted diffuse lighting. The brightest sky pixel sets the sun elevation and tint. The panorama and light rotate together to face the starting straight. A local light-strip probe remains active indoors. The opaque scene shader applies Bevy ACES Fitted to the linear HDR result before writing the standard colour target. This saves an extra full-screen HDR pass. The HUD renders separately. Revisit this ordering before adding transparent HDR layers or bloom.
+[Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) by Greg Zaal and Jarod Guest, Poly Haven, CC0. The source panorama is stored at `public/dusk.hdr`. Cargo decodes the Radiance file and bakes a sky map, three GGX reflection levels and cosine-weighted diffuse lighting. The brightest sky pixel sets the sun elevation and tint. The panorama and light rotate together to face the starting straight. A local light-strip probe remains active indoors. The scene writes linear RGBA16Float. Bevy applies ACES Fitted once in the camera pass before the native HUD.
+
+### Native graphics comparisons
+
+LEVEL defaults to 0. Number keys 0–9 update it live. Future shader features should use `enabled(n)` in evening.wgsl. The preparation build intentionally has no extra effects on levels 1–9.
+
+```sh
+source scripts/env.sh
+python3 scripts/capture.py --avd Android14 --apk dist/release/lets-race-release.apk --level 0 --seconds 0 --out dist/start.png
+python3 scripts/capture.py --level 9 --seconds 12 --out dist/turn.png
+```
+
+Use a dedicated ARM64-capable emulator with the same resolution, settings and downloaded models. The script starts the specified AVD without a window if offline. It restarts the app, runs the test driver to the nearest 60 Hz simulation tick or finish, freezes weather time, suppresses the live FPS display, and requires two matching PNGs. Launch normally without capture extras to play. The preview asset service must be available on first install.
 
 The paired headlight beams are evaluated in the surface shader using the vehicle position and heading. They do not render extra shadow maps. The sky and reflection maps use square-root RGB encoding with a maximum linear value of 16 for mobile filtering.

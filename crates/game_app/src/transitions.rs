@@ -95,6 +95,7 @@ impl Transition {
     }
 }
 fn step(
+    capture: Res<visuals::Capture>,
     cache: Res<scenery::Ahead>,
     mut t: ResMut<Transition>,
     mut reveal: ResMut<Reveal>,
@@ -103,6 +104,9 @@ fn step(
     time: Res<Time<Real>>,
     window: Single<&Window>,
 ) {
+    if capture.frame.is_some() {
+        return;
+    }
     if !t.busy() && s.phase == Phase::Driving && s.car.meters >= LENGTH * s.laps as f32 {
         t.start(Phase::Finish, Effect::Fade, &o);
     }

@@ -1,4 +1,3 @@
-#import bevy_core_pipeline::tonemapping::ACESFitted
 #import bevy_pbr::forward_io::VertexOutput
 #import bevy_pbr::mesh_view_bindings::{view, globals}
 #import bevy_pbr::shadows::fetch_directional_shadow
@@ -23,9 +22,14 @@ fn noise(p:vec2<f32>) -> f32 {
 }
 @group(2) @binding(16) var rain: texture_2d<f32>;
 @group(2) @binding(17) var<uniform> road_ambient:vec4<f32>;
+struct SceneState { lamps:vec4<f32>, visual:vec4<f32> }
+@group(2) @binding(9) var<storage, read> scene:SceneState;
+// Subsequent upgrades use enabled(1) through enabled(9). Zero is the baseline.
+fn enabled(minimum:u32)->bool {return u32(scene.visual.x)>=minimum;}
 fn drizzle(pixel:vec2<f32>) -> f32 {
     let p=vec2<f32>(pixel.x+pixel.y*0.16,pixel.y)/view.viewport.w;
-    return textureSampleLevel(rain,tile_sampler,vec2<f32>(p.x*0.5,p.y-globals.time*1.24),0.).r;
+    let seconds=select(globals.time,scene.visual.y,scene.visual.y>=0.);
+    return textureSampleLevel(rain,tile_sampler,vec2<f32>(p.x*0.5,p.y-seconds*1.24),0.).r;
 }
 @group(2) @binding(3) var probes: texture_2d<f32>;
 @group(2) @binding(4) var probe_sampler: sampler;
@@ -33,7 +37,6 @@ fn drizzle(pixel:vec2<f32>) -> f32 {
 @group(2) @binding(6) var panorama_sampler: sampler;
 @group(2) @binding(7) var filtered: texture_2d<f32>;
 @group(2) @binding(8) var filtered_sampler: sampler;
-@group(2) @binding(9) var<storage, read> lamps:vec4<f32>;
 @group(2) @binding(10) var<uniform> solar:vec4<f32>;
 @group(2) @binding(11) var<uniform> sunlight:vec4<f32>;
 
@@ -60,6 +63,7 @@ fn environment(r:vec3<f32>,roughness:f32)->vec3<f32>{
 
 // Pair of vehicle-space dipped beams evaluated on receiving surfaces.
 fn headlights(pos:vec3<f32>)->vec3<f32>{
+    let lamps=scene.lamps;
     if pos.y>=1.25 {return vec3<f32>(0.);}
     let delta=pos.xz-lamps.xy;
     let distance_ahead=dot(delta,lamps.zw)-2.;
@@ -234,9 +238,8 @@ fn shade(in:VertexOutput) -> vec4<f32> {
     return vec4<f32>(mix(color,vec3<f32>(0.82,0.84,0.91),0.16*drizzle(in.position.xy)),1.);
 }
 
-// All scene geometry is opaque. Apply Bevy's same curve after lighting and
-// fog, before the sRGB target, without an RGBA16F resolve or a HUD transform.
+// Linear scene colour. The camera applies ACES once after the complete scene.
 @fragment
 fn fragment(in:VertexOutput)->@location(0) vec4<f32>{
-    return vec4<f32>(ACESFitted(shade(in).rgb),1.);
+    return shade(in);
 }

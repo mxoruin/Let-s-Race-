@@ -1,3 +1,9 @@
+## 0.1.32 • Native graphics baseline
+
+- Linear half-float scene with a single ACES camera pass. Set LEVEL with number keys 0–9. Additional effects are reserved for later builds.
+- Added deterministic replay screenshots with scripts/capture.py on a headless Android emulator.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.31 • Track cache and recycling
 
 - Prepare the circuit in a background task during loading, starting with the seven sections around the grid. Cache only the selected detail level in CPU memory.
