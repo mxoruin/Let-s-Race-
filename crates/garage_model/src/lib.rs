@@ -4,6 +4,7 @@ use glam::{Mat4, Vec3};
 use std::{collections::HashMap, io::Cursor, path::Path};
 #[derive(Default)]
 pub struct Model {
+    pub race: Option<Box<Model>>,
     pub points: Vec<[f32; 3]>,
     pub colors: Vec<[f32; 4]>,
     pub indices: Vec<u32>,
@@ -87,6 +88,8 @@ pub fn load(path: &Path, id: &str) -> Option<Model> {
     let center = Vec3::new((hi.x + lo.x) * 0.5, lo.y, (hi.z + lo.z) * 0.5);
     let scale = (4.48 / size.z).min(2.22 / size.x).min(1.55 / size.y);
     let mut out = Model::default();
+    let mut race = Model::default();
+    let mut coarse = HashMap::new();
     let mut textures = HashMap::new();
     let mut used = 0usize;
     let mut cells = HashMap::new();
@@ -126,6 +129,10 @@ pub fn load(path: &Path, id: &str) -> Option<Model> {
         } else {
             None
         };
+        // Preserve material boundaries and paint masks in the chase-camera mesh.
+        coarse.clear();
+        let base_vertex = out.points.len();
+        let mut remap = Vec::new();
         let mut map = Vec::new();
         cells.clear();
         for raw in reader.read_positions()? {
@@ -167,6 +174,29 @@ pub fn load(path: &Path, id: &str) -> Option<Model> {
             if paint {
                 out.paint.push((index, light));
             }
+            let race_index = *coarse
+                .entry((p * 22.).round().as_ivec3())
+                .or_insert_with(|| {
+                    let idx = race.points.len();
+                    race.points.push(p.to_array());
+                    if paint {
+                        race.paint.push((idx, light));
+                    }
+                    race.colors.push([
+                        rgb.x,
+                        rgb.y,
+                        rgb.z,
+                        if glass {
+                            3.
+                        } else if paint {
+                            2.
+                        } else {
+                            1.
+                        },
+                    ]);
+                    idx as u32
+                });
+            remap.push(race_index);
             out.points.push(p.to_array());
             out.colors.push([
                 rgb.x,
@@ -197,12 +227,20 @@ pub fn load(path: &Path, id: &str) -> Option<Model> {
                 let [a, b, c] = triangle;
                 if a != b && a != c && b != c {
                     out.indices.extend(triangle);
+                    let reduced = triangle.map(|v| remap[v as usize - base_vertex]);
+                    let [a, b, c] = reduced;
+                    if a != b && a != c && b != c {
+                        race.indices.extend(reduced);
+                    }
                 }
             }
         }
     }
     if out.indices.is_empty() {
         return None;
+    }
+    if !race.indices.is_empty() {
+        out.race = Some(Box::new(race));
     }
     Some(out)
 }

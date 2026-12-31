@@ -181,14 +181,19 @@ pub fn sync(
     }
     *focused = window.focused;
 }
-pub fn pace(options: Res<Options>, mut last: Local<Option<Instant>>) {
-    if let Some(t) = *last {
-        let delay = Duration::from_secs_f64(1. / options.cap as f64).saturating_sub(t.elapsed());
-        if !delay.is_zero() {
-            std::thread::sleep(delay);
+// Wait before sampling input. Carry small wakeup errors forward, but never
+// accumulate catch-up frames when rendering already exceeds the budget.
+pub fn pace(options: Res<Options>, mut clock: Local<Option<(Instant, u64)>>) {
+    let period = Duration::from_secs_f64(1. / options.cap as f64);
+    let now = Instant::now();
+    let mut next = now + period;
+    if let Some((deadline, cap)) = *clock {
+        if cap == options.cap && now < deadline {
+            std::thread::sleep(deadline - now);
+            next = deadline + period;
         }
     }
-    *last = Some(Instant::now());
+    *clock = Some((next, options.cap));
 }
 pub fn restore_garage(mut session: ResMut<crate::Session>) {
     let selection = activity_int("garageSelection").clamp(0, 8) as usize;

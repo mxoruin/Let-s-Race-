@@ -26,17 +26,18 @@ fn ridge(x: f32, y: f32, period: i32) -> f32 {
 }
 
 const ROWS: usize = 25;
-const COLS: usize = 256;
+
 // One ghost column on each end lets adjacent chunks use identical central differences.
-pub(super) fn mesh(index: i32, side: f32) -> Mesh {
-    let mut grid = Vec::with_capacity((COLS + 3) * ROWS);
+pub(super) fn mesh(index: i32, side: f32, detail: usize) -> Mesh {
+    let cols = if detail == 2 { 256 } else { 128 };
+    let mut grid = Vec::with_capacity((cols + 3) * ROWS);
     let local = match index % 22 {
         n @ 0..=3 => n,
         n @ 7..=10 => n - 7,
         n => n - 14,
     };
-    for col in -1..=COLS as i32 + 1 {
-        let d = col as f32 * 0.5;
+    for col in -1..=cols as i32 + 1 {
+        let d = col as f32 * (game_core::CHUNK / cols as f32);
         let m = index as f32 * 128. + d;
         let t = local as f32 * 128. + d;
         let edge = (t.min(512. - t) / 26.).clamp(0., 1.);
@@ -60,7 +61,7 @@ pub(super) fn mesh(index: i32, side: f32) -> Mesh {
     let mut normals = Vec::new();
     let mut tangents = Vec::new();
     let mut uv = Vec::new();
-    for c in 0..=COLS {
+    for c in 0..=cols {
         for r in 0..ROWS {
             let i = (c + 1) * ROWS + r;
             let (p, tex, shade) = grid[i];
@@ -73,7 +74,7 @@ pub(super) fn mesh(index: i32, side: f32) -> Mesh {
             b.points.push(p.to_array());
             b.colors
                 .push([0.38 * shade, 0.32 * shade, 0.29 * shade, 1.]);
-            if c < COLS && r + 1 < ROWS {
+            if c < cols && r + 1 < ROWS {
                 let a = (c * ROWS + r) as u32;
                 let d = a + ROWS as u32;
                 b.indices.extend(if side > 0. {

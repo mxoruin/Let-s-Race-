@@ -47,7 +47,10 @@ fn main() {
         .insert_resource(Time::<Fixed>::from_hz(HZ))
         .init_resource::<Session>()
         .init_resource::<settings::Options>()
-        .insert_resource(bevy::winit::WinitSettings::mobile())
+        .insert_resource(bevy::winit::WinitSettings {
+            focused_mode: bevy::winit::UpdateMode::Continuous,
+            ..bevy::winit::WinitSettings::mobile()
+        })
         .add_plugins(DefaultPlugins)
         .add_plugins(weather::Evening)
         .add_plugins(ui::RaceUi)
@@ -62,7 +65,8 @@ fn main() {
         .add_systems(PreUpdate, (settings::resize, settings::sync).chain())
         .init_resource::<fleet::Fleet>()
         .add_systems(Update, (follow, (fleet::load, scenery::refresh).chain()))
-        .add_systems(Last, (audio::update, settings::pace).chain());
+        .add_systems(First, settings::pace.before(bevy::time::TimeSystem))
+        .add_systems(Last, audio::update);
     use bevy::render::{Render, RenderApp, RenderSet};
     app.sub_app_mut(RenderApp)
         .add_systems(Render, loading_complete.in_set(RenderSet::Cleanup));

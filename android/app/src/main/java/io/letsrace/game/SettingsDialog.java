@@ -247,9 +247,8 @@ final class SettingsDialog extends Dialog {
         rows.get(key).update(value,0);
         if(key==QUALITY && value<3){
             rows.get(DETAIL).update(value,32);
-            rows.get(RATE).update(value==0?0:1,64);
             notifyUser(key.format(value)+" graphics selected");
-        }else if(key==DETAIL||key==RATE) rows.get(QUALITY).update(3,0);
+        }else if(key==DETAIL) rows.get(QUALITY).update(3,0);
     }
 
     private final class Row {

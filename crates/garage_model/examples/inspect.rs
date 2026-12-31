@@ -3,6 +3,18 @@ fn main() {
         let path = std::path::Path::new(&item);
         let id = path.file_stem().unwrap().to_str().unwrap();
         let mesh = garage_model::load(path, id).expect("Invalid model");
+        let race = mesh.race.as_ref().unwrap();
+        assert!(race
+            .indices
+            .iter()
+            .all(|i| (*i as usize) < race.points.len()));
+        assert_eq!(race.points.len(), race.colors.len());
+        assert!(race.indices.len() < mesh.indices.len());
+        println!(
+            "Race: {} vertices, {} triangles",
+            race.points.len(),
+            race.indices.len() / 3
+        );
         println!(
             "{}: {} vertices, {} triangles, {} paint vertices",
             id,

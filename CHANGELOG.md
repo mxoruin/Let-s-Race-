@@ -1,3 +1,11 @@
+## 0.1.17 • Race performance
+
+- Keep the selected frame rate when changing scenery quality. If Low previously set your rate to 30 FPS, select 60 FPS once in Graphics.
+- Use continuous foreground updates and a single frame limiter before input sampling.
+- Render lighter race meshes for all three cars while retaining garage detail. Fence impacts preserve cliff meshes.
+- Use hardware shadow filtering, a 768 px shadow map and 72 m range. Low and High sample cliffs every metre. Max retains half-metre spacing.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.16 • Pine Ridge cliffs
 
 - Streamed rock faces on both sides of the circuit, with three layers of geometric displacement and normals recalculated across chunk boundaries.

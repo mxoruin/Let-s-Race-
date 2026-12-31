@@ -66,15 +66,21 @@ pub fn refresh(
     s: Res<Session>,
     mut car: Single<&mut Mesh3d, (With<Vehicle>, Without<Track>)>,
     fleet: Res<crate::fleet::Fleet>,
-    mut paint: Local<(usize, usize, [f32; 4], bool)>,
+    mut paint: Local<(usize, usize, [f32; 4], bool, bool)>,
     mut mesh: Single<&mut Mesh3d, With<Track>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut previous: Local<Option<(bool, usize)>>,
     mut surfaces: ResMut<Assets<Surface>>,
     material: Single<&MeshMaterial3d<Surface>, With<Track>>,
 ) {
-    if !s.preparing && *paint != (s.model, s.paint, s.car.dents, s.imported) {
+    let race = s.phase != Phase::Grid;
+    if !s.preparing && *paint != (s.model, s.paint, s.car.dents, s.imported, race) {
         let mut body = if let Some(model) = &fleet.active {
+            let model = if race {
+                model.race.as_deref().unwrap_or(model)
+            } else {
+                model
+            };
             let mut colors = model.colors.clone();
             if s.paint != 0 {
                 let [r, g, b] = if s.paint == 1 {
@@ -113,14 +119,24 @@ pub fn refresh(
             }
         }
         car.0 = meshes.add(body.mesh());
-        *paint = (s.model, s.paint, s.car.dents, s.imported);
+        *paint = (s.model, s.paint, s.car.dents, s.imported, race);
     }
     let grid = s.phase == Phase::Grid;
     let wanted = game_core::window(s.car.meters);
     let mut loaded = [false; 7];
     for (entity, Chunk(index, detail, revision)) in &chunks {
-        if !grid && *detail == options.detail && *revision == s.rails.revision[*index as usize] {
+        if !grid && *detail == options.detail {
             if let Some(slot) = wanted.iter().position(|v| v == index) {
+                let current = s.rails.revision[*index as usize];
+                if current != *revision {
+                    // A fence impact changes the road batch only. Keep the cliff child.
+                    let road = circuit(*detail, *index, &s.rails).mesh();
+                    commands.entity(entity).insert((
+                        Chunk(*index, *detail, current),
+                        road.compute_aabb().unwrap(),
+                        Mesh3d(meshes.add(road)),
+                    ));
+                }
                 loaded[slot] = true;
                 continue;
             }
@@ -147,7 +163,7 @@ pub fn refresh(
                 ))
                 .with_children(|parent| {
                     if let Some(side) = cliffs::side(index) {
-                        let rock = cliffs::mesh(index, side);
+                        let rock = cliffs::mesh(index, side, options.detail);
                         parent.spawn((
                             rock.compute_aabb().unwrap(),
                             Mesh3d(meshes.add(rock)),
@@ -378,7 +394,7 @@ pub fn setup(
         outdoors: 0.,
         cracks: images.add(cliffs::normal_map()),
     });
-    commands.insert_resource(bevy::pbr::DirectionalLightShadowMap { size: 1024 });
+    commands.insert_resource(bevy::pbr::DirectionalLightShadowMap { size: 768 });
     commands.spawn((
         DirectionalLight {
             shadows_enabled: true,
@@ -387,7 +403,7 @@ pub fn setup(
         },
         bevy::pbr::CascadeShadowConfigBuilder {
             num_cascades: 1,
-            maximum_distance: 96.,
+            maximum_distance: 72.,
             ..default()
         }
         .build(),
@@ -408,6 +424,7 @@ pub fn setup(
     commands.spawn((
         Camera3d::default(),
         Msaa::Off,
+        bevy::pbr::ShadowFilteringMethod::Hardware2x2,
         bevy::core_pipeline::tonemapping::Tonemapping::None,
     ));
 }

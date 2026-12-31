@@ -77,16 +77,21 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
         let n=normalize(in.world_normal);
         let t=normalize(in.world_tangent.xyz);
         let b=normalize(cross(n,t))*in.world_tangent.w;
+        if dot(ray,ray)<2116. {
         let detail=textureSampleLevel(cracks,crack_sampler,in.uv,0.).xyz*2.-1.;
         let strength=1.-smoothstep(12.,46.,length(ray));
         let rock=normalize(n+strength*(t*detail.x+b*detail.y)/max(detail.z,0.2));
         color*=0.68+0.38*rock.y+1.12*max(0.,dot(rock,sun));
-        bias_normal=n;
+            bias_normal=n;
+        }else{
+            color*=0.68+0.38*n.y+1.12*max(0.,dot(n,sun));
+            bias_normal=n;
+        }
 #endif
         let view_z=(view.view_from_world*in.world_position).z;
-        if view_z > -96. {
+        if view_z > -72. {
             let visibility=fetch_directional_shadow(0u,in.world_position,bias_normal,view_z);
-            color*=1.-0.51*(1.-visibility)*(1.-smoothstep(70.,96.,-view_z));
+            color*=1.-0.51*(1.-visibility)*(1.-smoothstep(52.,72.,-view_z));
         }
         let fog=1.-exp(-0.008*max(0.,length(ray)-9.));
         color=mix(color,haze,fog);
