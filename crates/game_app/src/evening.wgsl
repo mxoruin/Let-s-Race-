@@ -228,17 +228,28 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         let shoulder=tag>1.25 && tag<1.75;
         let rail=tag>1.75 && tag<2.25;
         let foliage=tag>2.5 && tag<3.5;
-        let layer=select(select(select(4,2,shoulder),10,paving),6,asphalt);
+        let layer=select(select(select(15,14,shoulder),17,paving),16,asphalt);
         let scale=select(select(select(1.,1./2.4,shoulder),1./1.6,paving),0.5,asphalt);
         let stains=noise(metres*0.134);
         // Keep paving joints straight. Warp both channels of irregular surfaces together.
         let warp=select(0.,stains-0.5,asphalt || shoulder);
         let roadUV=metres*scale+vec2<f32>(0.61,-0.43)*warp;
-        let tile=textureSampleGrad(maps,filtering,roadUV,layer,du*scale,dv*scale);
-        let detail=textureSampleGrad(maps,filtering,roadUV,layer+1,du*scale,dv*scale);
+        let detail=textureSampleGrad(maps,filtering,roadUV,layer,du*scale,dv*scale);
         shading_normal=relief(normal,axis,detail.xy);
-        var rough=detail.z;
-        color=select(min(color*tile.rgb*1.45,vec3<f32>(0.8)),tile.rgb,asphalt || shoulder || paving);
+        // Invert the baker's AO term to recover cavity after filtering.
+        let h=detail.z;
+        let cavity=max(0.,(1.-detail.a)/0.9-0.5*max(0.,0.52-h));
+        var rough=0.56-0.28*h;
+        if asphalt {
+            rough=0.95-0.21*h;
+            color=vec3<f32>(0.05,0.051,0.054)+vec3<f32>(0.043,0.045,0.046)*h;
+        } else if paving || shoulder {
+            rough=select(0.89-0.18*h,0.92-0.19*h,paving);
+            color=vec3<f32>(0.186,0.185,0.18)+vec3<f32>(0.16,0.156,0.15)*h;
+        } else {
+            color=min(color*((0.42+0.34*h)*1.45),vec3<f32>(0.8));
+        }
+        rough+=0.2*cavity;
         color*=detail.a*(0.86+0.14*stains);
         if foliage {
             let leaves=noise(pos.xz*4.+pos.y*3.);
@@ -260,7 +271,7 @@ fn shade(in:VertexOutput) -> vec4<f32> {
                 let reflected=reflect(dir,normalize(mix(shading_normal,normal,0.74)));
                 let glint=distance(reflected,sun);
                 let sheen=ibl(reflected,1.)*0.31+sunlight.rgb*exp(-9.*glint)+head*0.12;
-                color+=wet*sheen*(0.38+0.27*tile.a)*(1.-abs(dir.y));
+                color+=wet*sheen*(0.38+0.27*h)*(1.-abs(dir.y));
             }
         }
         color+=select(1.,0.08,foliage)*specular(shading_normal,-dir,sun,rough,vec3<f32>(0.04))*sunlight.rgb*0.24;
@@ -282,13 +293,14 @@ fn shade(in:VertexOutput) -> vec4<f32> {
 #endif
         let view_z=dot(vec3<f32>(view.view_from_world[0].z,view.view_from_world[1].z,view.view_from_world[2].z),pos)+view.view_from_world[3].z;
         var visibility=1.;
-        if view_z > -72. {
+        let ndotl=max(0.,dot(shading_normal,sun));
+        if ndotl>0. && view_z > -72. {
             let shadow=fetch_directional_shadow(0u,in.world_position,bias_normal,view_z);
             visibility=1.-0.86*(1.-shadow)*(1.-smoothstep(52.,72.,-view_z));
         }
         var ambient=road_ambient.rgb;
         if !asphalt {ambient=ibl(shading_normal,3.);}
-        let direct=max(0.,dot(shading_normal,sun))*sunlight.rgb*visibility;
+        let direct=ndotl*sunlight.rgb*visibility;
 #ifdef COURSE_SURFACE
         // Lift indirect light on terrain only, preserving the dusk sky and vehicle paint.
         color*=vec3<f32>(0.48,0.51,0.56)+ambient*1.65+direct*1.25+head;

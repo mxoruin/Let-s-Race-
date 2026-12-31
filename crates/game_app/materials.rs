@@ -99,6 +99,7 @@ fn mips(mut data: Vec<[u8; 4]>, out: &mut Vec<u8>) {
 }
 pub fn bake() -> Vec<u8> {
     let mut out = Vec::new();
+    let mut course = Vec::new();
     for (k, (w, h)) in SCALE.into_iter().enumerate() {
         let field: Vec<_> = (0..N * N)
             .map(|i| height(k, (i % N) as f32 / N as f32, (i / N) as f32 / N as f32))
@@ -137,9 +138,21 @@ pub fn bake() -> Vec<u8> {
                 ]);
             }
         }
+        // Course layers 14..18 share the original normal, height and AO mip chains.
+        if [1, 2, 3, 5].contains(&k) {
+            mips(
+                color
+                    .iter()
+                    .zip(&surface)
+                    .map(|(c, d)| [d[0], d[1], c[3], d[3]])
+                    .collect(),
+                &mut course,
+            );
+        }
         mips(color, &mut out);
         mips(surface, &mut out);
     }
+    out.extend(course);
     out
 }
 #[test]
@@ -156,13 +169,30 @@ fn periodic_and_scaled() {
     assert!((door / (SCALE[0].1 / 16.) - 28.).abs() < 1e-5);
     assert!((door / (SCALE[5].0 / 4.) - 5.25).abs() < 1e-5);
     let data = bake();
-    assert_eq!(data.len(), 14 * 4 * (4 * N * N - 1) / 3);
+    assert_eq!(data.len(), 18 * 4 * (4 * N * N - 1) / 3);
     for layer in 0..7 {
-        for p in data[layer * 2 * data.len() / 14..][..N * N * 4].chunks_exact(4) {
+        for p in data[layer * 2 * data.len() / 18..][..N * N * 4].chunks_exact(4) {
             assert!(p[..3].iter().all(|&v| v <= 204));
             if layer == 3 {
                 assert!(p[..3].iter().all(|&v| (13..=26).contains(&v)));
             }
+        }
+    }
+}
+
+#[test]
+fn course_channels_match_all_mips() {
+    let data = bake();
+    let stride = data.len() / 18;
+    for (i, k) in [1, 2, 3, 5].into_iter().enumerate() {
+        for j in (0..stride).step_by(4) {
+            let c = 2 * k * stride + j;
+            let d = c + stride;
+            let p = (14 + i) * stride + j;
+            assert_eq!(
+                data[p..p + 4],
+                [data[d], data[d + 1], data[c + 3], data[d + 3]]
+            );
         }
     }
 }

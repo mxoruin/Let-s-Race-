@@ -1,3 +1,9 @@
+## 0.1.39 • Android course shading
+
+- Pack course normal XY, height and ambient occlusion into one filtered lookup. Reconstruct albedo and roughness in the shader. Four extra layers cost 1.33 MiB.
+- Skip shadow lookups on surfaces facing away from the sun. Keep resolution, geometry, 8× anisotropy and lighting settings unchanged. Physical device timings pending.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.38 • Android rendering
 
 - Merged the city and tyre effects into the main 3D pass. Cull offscreen instances and draw projecting facade details before walls.

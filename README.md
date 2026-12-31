@@ -84,7 +84,7 @@ Run `python3 scripts/capture.py --seconds 3 --drift --out dist/drift.png` to rep
 
 ### Surface maps
 
-The Android build bakes seven periodic height fields into one linear RGBA8 texture array. Each material uses two adjacent layers. The first stores albedo and height. The second stores tangent normal XY, roughness and ambient occlusion. Nine mip levels and an 8× anisotropic sampler cover oblique surfaces. The array occupies 4,893,336 bytes before GPU alignment.
+The Android build bakes seven periodic height fields into one linear RGBA8 texture array. Each material uses two adjacent layers. The first stores albedo and height. The second stores tangent normal XY, roughness and ambient occlusion. Layers 14 through 17 pack normal XY, height and ambient occlusion for concrete, paint, asphalt and paving. The course shader reconstructs color and estimates roughness after filtering. Nine mip levels and an 8× anisotropic sampler cover oblique surfaces. The array occupies 6,291,432 bytes before GPU alignment.
 
 Material order is brick, concrete, coated metal, asphalt, glass, paving and automotive paint. Brick modules measure 220 × 75 mm including mortar. The 2.1 m shop entrance spans 28 courses or 5.25 paving modules of 400 mm. The build tests check periodic heights, scale and linear colour limits. Vehicle wear and seams use local coordinates shared across car models. These approximate panel locations can differ from individual imported bodywork.
 
