@@ -21,15 +21,10 @@ fn noise(p:vec2<f32>) -> f32 {
     let t=f*f*(3.0-2.0*f);
     return textureSampleLevel(lattice,tile_sampler,(c+t+0.5)/512.,0.).r;
 }
+@group(2) @binding(16) var rain: texture_2d<f32>;
 fn drizzle(pixel:vec2<f32>) -> f32 {
     let p=vec2<f32>(pixel.x+pixel.y*0.16,pixel.y)/view.viewport.w;
-    let col=floor(p.x*54.);
-    let v=p.y*9.-globals.time*(9.+hash(vec2<f32>(col,3.))*5.);
-    if abs(fract(v)-0.5)>=0.12 {return 0.;}
-    let seed=vec2<f32>(col,floor(v));
-    let dx=abs(fract(p.x*54.)-hash(seed));
-    return (1.-smoothstep(0.,0.065,dx))*(1.-smoothstep(0.,0.12,abs(fract(v)-0.5)))
-        *step(0.65,hash(seed+18.));
+    return textureSampleLevel(rain,tile_sampler,vec2<f32>(p.x*0.5,p.y-globals.time*1.24),0.).r;
 }
 @group(2) @binding(3) var probes: texture_2d<f32>;
 @group(2) @binding(4) var probe_sampler: sampler;
@@ -170,7 +165,7 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         if in.color.a<0.75 {
             // Anchor wet areas in track space, with small ripples breaking up the glint.
             let p=pos.xz;
-            let grain=hash(floor(p*46.));
+            let grain=textureLoad(lattice,vec2<i32>(floor(p*46.)) & vec2<i32>(511),0).r;
             let wet=smoothstep(0.51,0.69,noise(p*0.39)*0.76+noise(p*2.7)*0.24);
             color*= (0.78+0.36*grain)*(1.-wet*0.53);
             if wet>0. {
@@ -204,7 +199,12 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         }
         let ambient=ibl(shading_normal,3.);
         let direct=max(0.,dot(shading_normal,sun))*sunlight.rgb*visibility;
+#ifdef COURSE_SURFACE
+        // Lift indirect light on terrain only, preserving the dusk sky and vehicle paint.
+        color*=vec3<f32>(0.48,0.51,0.56)+ambient*1.65+direct*1.25+head;
+#else
         color*=vec3<f32>(0.13)+ambient*1.05+direct*1.25+head;
+#endif
         color+=head*0.038;
         let fog=1.-exp(-0.008*max(0.,length(ray)-9.));
         color=mix(color,haze,fog);

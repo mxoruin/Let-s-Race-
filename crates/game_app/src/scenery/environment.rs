@@ -136,6 +136,38 @@ fn lookup(width: u32, height: u32, sample: impl Fn(u32, u32) -> f32) -> Image {
     image
 }
 
+// One screen-height of falling streaks. Wrapping at both edges keeps the
+// diagonal motion continuous even on ultrawide displays.
+pub fn rain() -> Image {
+    let mut pixels = vec![0u8; 1024 * 512];
+    let mut seed = 37591u32;
+    for _ in 0..340 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let x = (seed >> 22) as usize;
+        let y = ((seed >> 13) & 511) as usize;
+        let len = 4 + (seed & 3) as i32;
+        for dy in -len..=len {
+            for dx in -1i32..=1 {
+                let i = ((y as i32 + dy) & 511) as usize * 1024 + ((x as i32 + dx) & 1023) as usize;
+                let t = dy.abs() as f32 / len as f32;
+                let strength = if dx == 0 { 255. } else { 72. };
+                pixels[i] = pixels[i].max((strength * (1. - t * t * (3. - 2. * t))) as u8);
+            }
+        }
+    }
+    Image::new(
+        Extent3d {
+            width: 1024,
+            height: 512,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::R8Unorm,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
 pub fn lattice() -> Image {
     use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
     let mut image = lookup(512, 512, |x, y| {

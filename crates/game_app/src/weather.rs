@@ -95,6 +95,8 @@ pub struct Surface {
     #[texture(14)]
     #[sampler(15)]
     pub ground: Handle<Image>,
+    #[texture(16)]
+    pub rain: Handle<Image>,
 }
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 pub enum Layer {

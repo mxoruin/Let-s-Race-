@@ -1,3 +1,9 @@
+## 0.1.25 • Dusk visibility
+
+- Lift indirect lighting on roads, trees and cliffs while retaining sky exposure and car paint.
+- Use a scrolling rain tile and sample asphalt grain from the existing noise texture.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.24 • Android installer compatibility
 
 - Android extracts the compressed ARM64 library during installation. Allow extra free storage for extraction.
