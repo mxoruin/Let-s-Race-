@@ -26,6 +26,18 @@ pub struct Surface {
     #[texture(3)]
     #[sampler(4)]
     pub environment: Handle<Image>,
+    #[texture(5)]
+    #[sampler(6)]
+    pub sky: Handle<Image>,
+    #[texture(7)]
+    #[sampler(8)]
+    pub filtered: Handle<Image>,
+    #[uniform(9)]
+    pub headlights: Vec4,
+    #[uniform(10)]
+    pub sun: Vec4,
+    #[uniform(11)]
+    pub tint: Vec4,
 }
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 pub enum Layer {

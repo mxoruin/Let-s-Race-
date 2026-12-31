@@ -68,3 +68,9 @@ Keep the device, display refresh rate, graphics preset, camera and car fixed bet
 - Run `python3 scripts/frame_times.py` during gameplay to measure presented frames on devices exposing SurfaceFlinger latency history. Compare multiple samples. The script reads up to 100 intervals.
 - For a separate diagnostic run, launch `adb shell am start -S -n io.letsrace.game/.RaceActivity --ez profile_render true`, start a race, then filter `adb logcat` for `RaceProfile`. Bevy reports pass timings on supported drivers. GPU timestamps require device support. Overlapping spans cannot be summed. Restart normally after profiling to avoid query overhead.
 - Use [Android GPU Inspector](https://developer.android.com/agi/frame-trace/frame-profiler) to inspect draw calls and [Android frame pacing guidance](https://developer.android.com/games/sdk/frame-pacing) when CPU and GPU timings are below budget but presentation is uneven.
+
+## Dusk lighting
+
+[Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) by Greg Zaal and Jarod Guest, Poly Haven, CC0. The source panorama is stored at `public/dusk.hdr`. Cargo decodes the Radiance file and bakes a sky map, three GGX reflection levels and cosine-weighted diffuse lighting. The brightest sky pixel sets the sun elevation and tint. The panorama and light rotate together to face the starting straight. A local light-strip probe remains active indoors. The HDR camera applies Bevy ACES Fitted before the HUD.
+
+The paired headlight beams are evaluated in the surface shader using the vehicle position and heading. They do not render extra shadow maps. The sky and reflection maps use square-root RGB encoding with a maximum linear value of 16 for mobile filtering.

@@ -177,6 +177,7 @@ pub fn refresh(
                 *c = *c * (1. - crush) + crush * 0.25;
             }
         }
+        let lamp_coords: Vec<[f32; 2]> = body.points.iter().map(|&[x, _, z]| [x, z]).collect();
         let geometry = if s.paint == 1 {
             // Object-space flake coordinates stay glued to the metal as the car turns.
             let uv: Vec<[f32; 2]> = body
@@ -196,10 +197,21 @@ pub fn refresh(
         } else {
             body.mesh()
         };
-        car.0 = meshes.add(geometry);
+        car.0 = meshes.add(geometry.with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, lamp_coords));
         *paint = (s.model, s.paint, s.car.dents, s.imported, race);
     }
     let grid = s.phase == Phase::Grid;
+    if !grid {
+        let (x, z, yaw) = course(s.car.meters, s.car.lane);
+        let (sin, cos) = (yaw + s.car.angle).sin_cos();
+        let pose = Vec4::new(x, z, -sin, -cos);
+        if surfaces
+            .get(&road_material.0)
+            .is_some_and(|m| m.headlights != pose)
+        {
+            surfaces.get_mut(&road_material.0).unwrap().headlights = pose;
+        }
+    }
     let wanted = game_core::window(s.car.meters);
     let mut loaded = [false; 7];
     for (entity, Chunk(index, detail, revision)) in &chunks {
@@ -483,6 +495,17 @@ pub fn setup(
         outdoors: 0.,
         cracks: images.add(cliffs::normal_map()),
         environment: images.add(environment::atlas()),
+        sky: images.add(environment::baked(
+            include_bytes!(concat!(env!("OUT_DIR"), "/sky.bin")),
+            1024,
+        )),
+        filtered: images.add(environment::baked(
+            include_bytes!(concat!(env!("OUT_DIR"), "/probes.bin")),
+            256,
+        )),
+        headlights: Vec4::new(0., 0., 0., -1.),
+        sun: Vec3::from(environment::SUN).extend(0.),
+        tint: Vec3::from(environment::TINT).extend(1.),
     });
     let base = mats.get(&paint).unwrap().clone();
     commands.insert_resource(RoadMaterial(mats.add(Surface {
@@ -497,6 +520,11 @@ pub fn setup(
     commands.insert_resource(bevy::pbr::DirectionalLightShadowMap { size: 768 });
     commands.spawn((
         DirectionalLight {
+            color: Color::linear_rgb(
+                environment::TINT[0],
+                environment::TINT[1],
+                environment::TINT[2],
+            ),
             shadows_enabled: true,
             shadow_normal_bias: 0.6,
             ..default()
@@ -507,7 +535,7 @@ pub fn setup(
             ..default()
         }
         .build(),
-        Transform::from_xyz(0.072, 0.118, -1.).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_translation(environment::SUN.into()).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((
         Track,
@@ -523,8 +551,12 @@ pub fn setup(
     ));
     commands.spawn((
         Camera3d::default(),
+        Camera {
+            hdr: true,
+            ..default()
+        },
         Msaa::Off,
         bevy::pbr::ShadowFilteringMethod::Hardware2x2,
-        bevy::core_pipeline::tonemapping::Tonemapping::None,
+        bevy::core_pipeline::tonemapping::Tonemapping::AcesFitted,
     ));
 }

@@ -1,5 +1,5 @@
-//! Two world-aligned octahedral reflection probes, each with a sharp and
-//! a rough lobe. Bake once at startup instead of rendering six cameras.
+//! Build-time HDR maps plus the garage's local strip-light probe.
+include!(concat!(env!("OUT_DIR"), "/sun.rs"));
 use super::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 const N: usize = 256;
@@ -11,25 +11,13 @@ fn direction(x: usize, y: usize) -> Vec3 {
     Vec3::new(q.x, h, q.y).normalize()
 }
 
-fn radiance(v: Vec3, outside: bool) -> Vec3 {
+fn radiance(v: Vec3) -> Vec3 {
     let warm = Vec3::new(1., 0.62, 0.32);
     let cool = Vec3::new(0.78, 0.89, 1.);
     if v.y < -0.08 {
         return Vec3::splat(0.06);
     }
-    if outside {
-        let az = v.x * 19. + v.z * 11.;
-        let trees = 0.12 + 0.07 * az.sin() + 0.055 * (az * 3.7).sin();
-        let sun = Vec3::new(0.072, 0.118, -1.).normalize();
-        let glow = (v.dot(sun) - 1.) * 85.;
-        let mut sky = cool * (0.95 - 0.64 * v.y) + warm * (0.45 + 5. * glow.exp());
-        if v.y < trees {
-            sky *= 0.12;
-        }
-        // Breaks in the canopy and streaks of sunset cloud.
-        let band = (v.y - 0.51 - 0.13 * v.x + 0.06 * (v.z * 6.).sin()).abs();
-        sky + warm * (1. - (band * 27.).min(1.)) * 2.4 + warm * (glow * 22.).exp() * 11.
-    } else {
+    {
         let mut room = Vec3::splat(0.11 + 0.13 * v.y);
         if v.y > 0.1 {
             let x = v.x / v.y;
@@ -51,11 +39,11 @@ fn radiance(v: Vec3, outside: bool) -> Vec3 {
 
 pub(super) fn atlas() -> Image {
     let mut bytes = Vec::with_capacity(N * N * 16);
-    for outside in [false, true] {
+    {
         let mut sharp = Vec::with_capacity(N * N);
         for y in 0..N {
             for x in 0..N {
-                sharp.push(radiance(direction(x, y), outside));
+                sharp.push(radiance(direction(x, y)));
             }
         }
         let mut rough = sharp.clone();
@@ -100,11 +88,27 @@ pub(super) fn atlas() -> Image {
     let mut image = Image::new(
         Extent3d {
             width: (2 * N) as u32,
-            height: (2 * N) as u32,
+            height: N as u32,
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
         bytes,
+        TextureFormat::Rgba8Unorm,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.sampler =
+        bevy::image::ImageSampler::Descriptor(bevy::image::ImageSamplerDescriptor::linear());
+    image
+}
+pub(super) fn baked(bytes: &[u8], width: u32) -> Image {
+    let mut image = Image::new(
+        Extent3d {
+            width,
+            height: 1024,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        bytes.to_vec(),
         TextureFormat::Rgba8Unorm,
         RenderAssetUsages::RENDER_WORLD,
     );

@@ -26,22 +26,53 @@ fn drizzle(pixel:vec2<f32>) -> f32 {
     return (1.-smoothstep(0.,0.065,dx))*(1.-smoothstep(0.,0.12,abs(fract(v)-0.5)))
         *step(0.65,hash(seed+18.));
 }
-#ifdef CAR_BODY
-#ifdef VERTEX_UVS_A
 @group(2) @binding(3) var probes: texture_2d<f32>;
 @group(2) @binding(4) var probe_sampler: sampler;
+@group(2) @binding(5) var panorama: texture_2d<f32>;
+@group(2) @binding(6) var panorama_sampler: sampler;
+@group(2) @binding(7) var filtered: texture_2d<f32>;
+@group(2) @binding(8) var filtered_sampler: sampler;
+@group(2) @binding(9) var<uniform> lamps:vec4<f32>;
+@group(2) @binding(10) var<uniform> solar:vec4<f32>;
+@group(2) @binding(11) var<uniform> sunlight:vec4<f32>;
 
-fn environment(r:vec3<f32>,roughness:f32)->vec3<f32>{
-    var p=r.xz/dot(abs(r),vec3<f32>(1.));
+fn oct_uv(r:vec3<f32>)->vec2<f32>{
+    var p=r.xz/max(dot(abs(r),vec3<f32>(1.)),0.00001);
     if r.y<0. {
         p=(1.-abs(p.yx))*select(vec2<f32>(-1.),vec2<f32>(1.),p>=vec2<f32>(0.));
     }
-    let uv=clamp(p*0.5+0.5,vec2<f32>(0.002),vec2<f32>(0.998));
-    let offset=vec2<f32>(select(0.,1.,roughness>0.15),outdoors);
-    let sample_rgb=textureSampleLevel(probes,probe_sampler,(uv+offset)*0.5,0.).rgb;
-    return sample_rgb*sample_rgb*16.;
+    return p*0.5+0.5;
+}
+fn ibl(r:vec3<f32>,level:f32)->vec3<f32>{
+    let uv=clamp(oct_uv(r),vec2<f32>(0.002),vec2<f32>(0.998));
+    let c=textureSampleLevel(filtered,filtered_sampler,vec2<f32>(uv.x,(uv.y+level)*0.25),0.).rgb;
+    return c*c*16.;
+}
+fn environment(r:vec3<f32>,roughness:f32)->vec3<f32>{
+    let level=select(0.,1.,roughness>0.15);
+    let sky=ibl(r,level);
+    if outdoors>0.5{return sky;}
+    let uv=clamp(oct_uv(r),vec2<f32>(0.002),vec2<f32>(0.998));
+    let c=textureSampleLevel(probes,probe_sampler,vec2<f32>((uv.x+level)*0.5,uv.y),0.).rgb;
+    return c*c*16.+sky*0.16;
 }
 
+// Pair of vehicle-space dipped beams evaluated on receiving surfaces.
+fn headlights(pos:vec3<f32>)->vec3<f32>{
+    let delta=pos.xz-lamps.xy;
+    let distance_ahead=dot(delta,lamps.zw)-2.;
+    if distance_ahead<=0. || distance_ahead>43. {return vec3<f32>(0.);}
+    let lateral=abs(dot(delta,vec2<f32>(-lamps.w,lamps.z)));
+    let spread=0.36+distance_ahead*0.24;
+    let dx=(vec2<f32>(lateral)-vec2<f32>(0.72,-0.72))/spread;
+    let dy=(pos.y-0.58+distance_ahead*0.044)/(0.17+distance_ahead*0.095);
+    let cones=exp(-1.6*dx*dx);
+    let beam=(cones.x+cones.y)*exp(-dy*dy)*(1.-smoothstep(0.65,1.25,pos.y));
+    return vec3<f32>(1.75,2.,2.25)*beam*(1.-smoothstep(24.,43.,distance_ahead))/(1.+distance_ahead*distance_ahead*0.004);
+}
+
+#ifdef CAR_BODY
+#ifdef VERTEX_UVS_A
 fn ember(in:VertexOutput,dir:vec3<f32>,footprint:f32)->vec3<f32>{
     let clearcoat=1.0;
     let clearcoatRoughness=0.05;
@@ -62,7 +93,7 @@ fn ember(in:VertexOutput,dir:vec3<f32>,footprint:f32)->vec3<f32>{
     let metallic=0.32+0.19*flake;
     let pigment=in.color.rgb;
     let f0=mix(vec3<f32>(0.04),pigment,metallic);
-    let base=pigment*(0.94-0.35*metallic)+broad*f0*(1.-baseRoughness)*(0.48+0.45*flake);
+    let base=pigment*(0.66+ibl(n,3.)*0.85)*(0.94-0.35*metallic)+broad*f0*(1.-baseRoughness)*(0.48+0.45*flake);
     let weight=clearcoat*fresnel*(1.-clearcoatRoughness*0.5);
     let gloss=sharp*weight;
     return base*(1.-weight)+gloss/(1.+gloss*0.72);
@@ -75,6 +106,9 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
     let pos=in.world_position.xyz;
     let ray=pos-view.world_position;
     let dir=normalize(ray);
+    let face=normalize(cross(dpdx(pos),dpdy(pos)));
+    let normal=select(-face,face,dot(face,dir)<0.);
+    let sun=solar.xyz;
 #ifdef CAR_BODY
 #ifdef VERTEX_UVS_A
     let footprint=length(fwidth(in.uv));
@@ -82,40 +116,44 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(ember(in,dir,footprint),1.);
     }
 #endif
-    let normal=normalize(cross(dpdx(pos),dpdy(pos)));
+#ifdef VERTEX_UVS_B
+    let x=abs(in.uv_b.x);
+    let line=pos.y-0.57-(x-0.63)*0.18;
+    if in.uv_b.y< -1.72 && x>0.46 && x<0.84 && abs(line)<0.038 {
+        return vec4<f32>(vec3<f32>(3.6,4.4,5.3)*(1.-smoothstep(0.015,0.038,abs(line)))+in.color.rgb,1.);
+    }
+#endif
     if in.color.a>1.5 {
         let reflected=reflect(dir,normal);
         let rim=pow(1.-clamp(abs(dot(dir,normal)),0.,1.),4.);
-        let sky=smoothstep(-0.2,0.65,reflected.y);
-        let bands=1.-smoothstep(0.025,0.085,abs(abs(reflected.y+0.12*reflected.x)-0.58));
-        let ceiling=1.-smoothstep(0.03,0.19,abs(abs(reflected.x)-0.43));
-        let light=mix(vec3<f32>(0.77,0.88,1.),vec3<f32>(1.,0.68,0.48),outdoors);
         let glass=in.color.a>2.5;
-        let coat=select(0.048,0.017,glass);
-        let tint=in.color.rgb*(0.5+0.58*abs(normal.y)+0.23*abs(normal.x));
-        let spec=(sky*coat+0.065*rim+bands*0.12+ceiling*sky*0.07);
-        return vec4<f32>(tint+spec*light*select(1.,0.43,glass),1.);
+        let reflection=environment(reflected,select(0.34,0.05,glass));
+        let base=in.color.rgb*(0.56+0.8*ibl(normal,3.)+0.35*max(dot(normal,sun),0.)*sunlight.rgb);
+        return vec4<f32>(base+reflection*(0.06+0.29*rim),1.);
     }
-    if outdoors<0.5 {return vec4<f32>(in.color.rgb,1.);}
 #endif
+    if outdoors<0.5 {
+        var light=vec3<f32>(0.84)+ibl(normal,3.)*0.42;
 #ifdef BACKDROP
-    if outdoors<0.5 {return vec4<f32>(in.color.rgb,1.);}
+        light+=headlights(pos);
 #endif
-    let sun=normalize(vec3<f32>(0.072,0.118,-1.));
+        return vec4<f32>(in.color.rgb*light,1.);
+    }
     let d=distance(dir,sun);
-    let haze=mix(vec3<f32>(0.38,0.34,0.39),vec3<f32>(0.95,0.43,0.195),exp(-3.*d));
-    var color=in.color.rgb*vec3<f32>(0.61,0.52,0.56);
+    let haze=mix(vec3<f32>(0.19,0.20,0.26),sunlight.rgb*0.62,exp(-3.*d));
+    var color=in.color.rgb;
 #ifdef BACKDROP
     if in.color.a<0.25 {
-        let sky=mix(haze,vec3<f32>(0.065,0.088,0.18),smoothstep(0.,0.43,dir.y));
-        let q=dir.xz/(max(dir.y,0.)+0.18)*vec2<f32>(2.,6.);
-        let clouds=smoothstep(0.39,0.86,noise(q)*0.7+noise(q*2.7)*0.3);
-        color=mix(sky,vec3<f32>(0.16,0.14,0.20),clouds*0.53);
-        color+=vec3<f32>(1.,0.42,0.12)*(0.65*exp(-12.*d)+0.4*exp(-35.*d));
-        color=mix(color,vec3<f32>(1.,0.94,0.63),1.-smoothstep(0.032,0.035,d));
+        let sky=textureSampleLevel(panorama,panorama_sampler,oct_uv(dir),0.).rgb;
+        color=sky*sky*16.;
     }else
 #endif
     {
+        var shading_normal=normal;
+        var head=vec3<f32>(0.);
+#ifndef CAR_BODY
+        head=headlights(pos);
+#endif
 #ifdef COURSE_SURFACE
 #ifndef VERTEX_TANGENTS
         if in.color.a<0.75 {
@@ -125,7 +163,7 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
             let wet=smoothstep(0.51,0.69,noise(p*0.39)*0.76+noise(p*2.7)*0.24);
             let reflected=reflect(dir,vec3<f32>(0.,1.,0.));
             let glint=distance(reflected,sun);
-            let sheen=vec3<f32>(0.20,0.21,0.27)+vec3<f32>(1.,0.46,0.16)*exp(-9.*glint);
+            let sheen=ibl(reflected,1.)*0.31+sunlight.rgb*exp(-9.*glint)+head*0.12;
             color=color*(0.78+0.36*grain)*(1.-wet*0.53)
                 +wet*sheen*(0.38+0.27*grain)*(1.-abs(dir.y));
         }
@@ -142,14 +180,19 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
             let strength=1.-smoothstep(12.,46.,length(ray));
             rock=normalize(n+strength*(t*detail.x+b*detail.y)/max(detail.z,0.2));
         }
-        color*=0.68+0.38*rock.y+1.12*max(0.,dot(rock,sun));
+        shading_normal=rock;
         bias_normal=n;
 #endif
         let view_z=dot(vec3<f32>(view.view_from_world[0].z,view.view_from_world[1].z,view.view_from_world[2].z),pos)+view.view_from_world[3].z;
+        var visibility=1.;
         if view_z > -72. {
-            let visibility=fetch_directional_shadow(0u,in.world_position,bias_normal,view_z);
-            color*=1.-0.51*(1.-visibility)*(1.-smoothstep(52.,72.,-view_z));
+            let shadow=fetch_directional_shadow(0u,in.world_position,bias_normal,view_z);
+            visibility=1.-0.86*(1.-shadow)*(1.-smoothstep(52.,72.,-view_z));
         }
+        let ambient=ibl(shading_normal,3.);
+        let direct=max(0.,dot(shading_normal,sun))*sunlight.rgb*visibility;
+        color*=vec3<f32>(0.13)+ambient*1.05+direct*1.25+head;
+        color+=head*0.038;
         let fog=1.-exp(-0.008*max(0.,length(ray)-9.));
         color=mix(color,haze,fog);
     }

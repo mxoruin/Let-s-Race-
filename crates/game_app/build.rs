@@ -1,5 +1,7 @@
 use std::{env, fs, path::PathBuf};
+mod bake;
 fn main() {
+    bake::run(&PathBuf::from(env::var("OUT_DIR").unwrap()));
     let path = "../../android/app/src/main/res/values/colors.xml";
     println!("cargo:rerun-if-changed={path}");
     let xml = fs::read_to_string(path).unwrap();

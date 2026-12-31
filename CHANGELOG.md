@@ -1,3 +1,9 @@
+## 0.1.20 • Dusk lighting
+
+- Qwantani Sunset (Pure Sky) from Poly Haven lights the outdoor circuit and supplies reflections. Sun colour, direction and shadows follow the panorama.
+- HDR rendering with ACES Fitted tone mapping and twin dipped headlights that follow the car.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.19 • Ember clearcoat
 
 - Choose Paint → Ember for a red metallic base with a clearcoat layer. Garage strip lights and sunset reflections move with the car and viewing angle.
