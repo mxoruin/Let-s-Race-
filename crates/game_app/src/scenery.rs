@@ -429,6 +429,46 @@ fn circuit(detail: usize, index: i32, rails: &game_core::Rails) -> Batch {
                     [0.31, 3.8, 0.31],
                     0x392c22,
                 );
+                // Alternate clusters of blossom trees with the deeper pine rows.
+                // The three crowns share the road batch and its shadow pass.
+                if row == 0 && (i / 18) % 3 != 1 {
+                    let angle = seed as f32 * 0.71;
+                    let size = 0.85 + (seed % 7) as f32 * 0.045;
+                    for k in 0..3 {
+                        let a = angle + k as f32 * 2.35;
+                        let spread = if k == 2 { 0.35 } else { 1.28 };
+                        let center = base
+                            + Vec3::new(
+                                a.cos() * spread * size,
+                                3.55 + k as f32 * 0.72,
+                                a.sin() * spread * size,
+                            );
+                        let radius = size * (1.9 + k as f32 * 0.1);
+                        let top = center + Vec3::Y * radius * 0.76;
+                        let bottom = center - Vec3::Y * radius * 0.65;
+                        let point = |j: i32| {
+                            let theta = a + (j % 5) as f32 * TAU / 5.;
+                            center
+                                + Vec3::new(theta.cos(), 0.12 * (theta * 3.).sin(), theta.sin())
+                                    * radius
+                        };
+                        for j in 0..5 {
+                            let u = point(j);
+                            let v = point(j + 1);
+                            b.face(
+                                [u, v, top, top],
+                                [0xef94ac, 0xffbbca, 0xffdae0][k],
+                                0.87 + 0.12 * (a + j as f32).sin(),
+                            );
+                            b.face(
+                                [v, u, bottom, bottom],
+                                [0xba5979, 0xdc7997, 0xf299ae][k],
+                                0.77,
+                            );
+                        }
+                    }
+                    continue;
+                }
                 for k in 0..3 {
                     let center = base + Vec3::Y * (1.55 + height * k as f32 * 0.21);
                     let top = center + Vec3::Y * (height * 0.54);

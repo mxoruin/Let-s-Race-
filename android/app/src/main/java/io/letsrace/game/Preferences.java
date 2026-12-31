@@ -7,6 +7,7 @@ import java.util.EnumMap;
 enum Preferences {
     MASTER(0,"Volume","Master Volume",90,0,100),
     ENGINE(0,"Volume","Engine Volume",90,0,100),
+    MUSIC(0,"Volume","Lobby Music",42,0,100),
     ENVIRONMENT(0,"Volume","Environment Volume",75,0,100),
     EFFECTS(0,"Volume","Effects Volume",80,0,100),
     QUALITY(1,"Basic","Graphics Quality",1,"Low","High","Max","Custom"),

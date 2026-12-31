@@ -122,6 +122,7 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
     }
 
     public void garageReady() {
+        audio.garageReady=true;
         loadingStage(100);
     }
 
@@ -146,7 +147,10 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
     public void orbitSound(){audio.cue(RaceMixer.SWIPE);}
     public void victoryImpact(){audio.cue(RaceMixer.FINISH);}
     public int garageSelection(){return getPreferences(MODE_PRIVATE).getInt("garage",0);}
-    public void saveGarage(int value){getPreferences(MODE_PRIVATE).edit().putInt("garage",value).apply();}
+    public void saveGarage(int value){
+        if(value!=garageSelection()) audio.cue(RaceMixer.PAINT);
+        getPreferences(MODE_PRIVATE).edit().putInt("garage",value).apply();
+    }
     public void ignition(){audio.cue(RaceMixer.IGNITION);}
     public void clickSound(){
         audio.cue(RaceMixer.CLICK);

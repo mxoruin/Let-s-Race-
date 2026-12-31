@@ -95,7 +95,11 @@ fn ember(in:VertexOutput,dir:vec3<f32>,footprint:f32)->vec3<f32>{
     let offset=mix(pos*0.21,vec3<f32>(0.085*sin(pos.z*0.32),0.065*sin(dot(pos.xz,vec2<f32>(0.35,0.22))),0.08*sin(pos.x*0.28)),outdoors);
     let r=normalize(reflected+offset);
     let broad=environment(r,baseRoughness);
-    let sharp=environment(r,clearcoatRoughness);
+    var sharp=environment(r,clearcoatRoughness);
+    if outdoors<0.5 {
+        let edge=pow(1.-nv,2.);
+        sharp+=edge*mix(vec3<f32>(0.26,0.54,0.93),vec3<f32>(1.12,0.67,0.32),smoothstep(-0.7,0.7,r.x));
+    }
     let grain=hash(floor(in.uv*480.));
     let flake=(smoothstep(0.82,1.,grain)-0.09)*(1.-smoothstep(0.002,0.009,footprint));
     let metallic=0.32+0.19*flake;
@@ -142,7 +146,18 @@ fn shade(in:VertexOutput) -> vec4<f32> {
     if outdoors<0.5 {
         var light=vec3<f32>(0.84)+ibl(normal,3.)*0.42;
 #ifdef BACKDROP
-        light+=headlights(pos);
+        // Soft key over the turntable, amber and blue pools on the side walls.
+        let floor_pos=pos.xz;
+        let warm=pos-vec3<f32>(4.,2.,-3.);
+        let cool=pos-vec3<f32>(-4.,2.,2.);
+        let pool=exp(-0.13*dot(floor_pos,floor_pos));
+        light=light*(0.32+0.95*pool)
+            +vec3<f32>(1.65,0.82,0.34)*exp(-0.069*dot(warm,warm))
+            +vec3<f32>(0.22,0.61,1.58)*exp(-0.067*dot(cool,cool))+headlights(pos);
+        if pos.y<0.02 {
+            let footprint=abs(floor_pos)/vec2<f32>(1.13,2.38);
+            light*=0.16+0.84*smoothstep(0.65,1.25,max(footprint.x,footprint.y));
+        }
 #endif
         return vec4<f32>(in.color.rgb*light,1.);
     }

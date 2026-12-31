@@ -52,7 +52,7 @@ pub fn update(s: Res<Session>, mut last: Local<Option<i32>>, mut orbit: Local<f3
         | (((wet * 15.) as i32) << 17)
         | (((c.lane.abs() > 6.2) as i32) << 21)
         | (((c.meters.max(0.) / LENGTH) as i32) << 22)
-        | ((((s.paint + s.model) % 3) as i32) << 25)
+        | ((s.model as i32) << 25)
         | (((s.controls.steer != 0.) as i32) << 27)
         | (((c.hit > 0.) as i32) << 28)
         | ((c.gear.max(0) as i32) << 29);

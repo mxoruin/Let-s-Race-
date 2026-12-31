@@ -1,3 +1,9 @@
+## 0.1.28 • Garage and blossom trees
+
+- Warm and cool garage lights, an original looping lobby instrumental, a music slider and a sampled gear change. Engine voicing follows the selected car.
+- Roadside cherry blossoms share the existing terrain batch.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.27 • Race entry
 
 - Hold the scene cover through six settled render frames so streamed cliff geometry can reach the renderer. A five-second fallback prevents an indefinite wait.

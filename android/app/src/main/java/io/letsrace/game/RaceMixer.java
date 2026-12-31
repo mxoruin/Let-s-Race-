@@ -32,7 +32,13 @@ final class RaceMixer {
     }
     private final Voice[] voices=new Voice[8];
     private int slot;
-    RaceMixer(){ for(int i=0;i<voices.length;i++)voices[i]=new Voice(); }
+    private final short[] theme,clutch;
+    private int playhead;
+    private float musicGain,shiftCursor,shiftRate=1;
+    RaceMixer(short[] theme,short[] clutch){
+        this.theme=theme;this.clutch=clutch;shiftCursor=clutch.length;
+        for(int i=0;i<voices.length;i++)voices[i]=new Voice();
+    }
     private void sound(float a,float b,float length,float level,float rough){
         voices[slot++&7].set(a,b,length,level,rough);
     }
@@ -47,7 +53,7 @@ final class RaceMixer {
                 sound(84,230,.67f,.4f,.42f);sound(940,320,.1f,.24f,.63f);break;
             case SWIPE:sound(225,85,.27f,.15f,.94f);break;
             case PAINT:sound(1240,160,.45f,.34f,.93f);break;
-            case SHIFT:sound(165,36,.16f,.34f,.38f);cut=1;break;
+            case SHIFT:shiftCursor=0;cut=1;break;
             case LAP:sound(770,1450,.38f,.26f,.09f);break;
             case FINISH:sound(440,1560,.75f,.36f,.15f);sound(120,50,.6f,.28f,.6f);break;
             case HIT:sound(118,26,.42f,.51f,.54f);sound(570,90,.18f,.31f,.8f);break;
@@ -64,13 +70,12 @@ final class RaceMixer {
     private void events(int f){
         if(f==last)return;
         int mode=f&3, changed=f^last;
-        if(last>=0){
+        if(last!=-1){
             if((changed&3)!=0){
                 // The victory reel sends FINISH when the last letter settles.
                 if(mode==2)cue(CLOSE);
                 else if(mode==0 || (last&3)==2)cue(OPEN);
             }
-            if((changed&(3<<25))!=0)cue(PAINT);
             if(mode==1 && (last&3)==1){
                 if((changed&(7<<22))!=0 && (f>>22&7)>(last>>22&7))cue(LAP);
                 if((changed&(1<<28)&f)!=0)cue(HIT);
@@ -82,7 +87,7 @@ final class RaceMixer {
         last=f;
     }
 
-    void render(short[] pcm,int frame,float master,float engine,float fx,float environment){
+    void render(short[] pcm,int frame,float master,float engine,float fx,float environment,float music){
         events(frame);
         int mode=frame&3;
         boolean racing=mode==1, gas=racing && (frame&1024)!=0, brake=racing && (frame&2048)!=0;
@@ -92,23 +97,38 @@ final class RaceMixer {
         boolean edge=racing && (frame&(1<<21))!=0;
         boolean wall=racing && (frame&(1<<28))!=0;
         int nextGear=Math.max(0,(frame>>>29)-1);
-        if(racing && gear!=nextGear){gear=nextGear;cue(SHIFT);}
+        // Fleet order is M4 straight-six, Countach V12, Divo W16.
+        int model=(frame>>>25)&3;
+        float pitch=model==0?.79f:model==1?1.58f:1.88f;
+        float targetMusic=mode==0?music:0;
+        if(racing && gear!=nextGear){
+            shiftRate=(model==0?1f:model==1?1.18f:.86f)*(nextGear<gear?.92f:1);
+            if(nextGear<gear)boost=.38f;
+            gear=nextGear;cue(SHIFT);
+        }
         for(int i=0;i<pcm.length;i++){
             float n=noise();
             speed+=(target-speed)*.00048f;
             float velocity=speed/218f;
             drive+=((racing?1:mode==0?.24f:0)-drive)*.00055f;
             load+=((gas&&!brake?1:0)-load)*.00062f;
-            cut*=.9987f;boost*=.9998f;
+            cut*=.99935f;boost*=.9998f;
             idle+=1.67f/RATE;if(idle>=1)idle--;
-            // Four firing pulses per revolution with a slower exhaust beat.
-            float hz=61+3*sine(idle)+speed*336/LIMIT[gear]+load*31+boost*122;
+            float hz=(61+3*sine(idle)+speed*336/LIMIT[gear]+load*31+boost*122)*pitch;
             rev+=(hz-rev)*.0009f;
             phase+=rev/RATE;if(phase>=4)phase-=4;
             rumble+=.09f*(n-rumble);
-            float motor=sine(phase+.048f*sine(phase*.5f))*.42f+
-                sine(phase*2)*.24f+sine(phase*3)*.14f+sine(phase*.5f)*.24f+
-                sine(phase*4)*load*.12f+rumble*(.42f+.3f*load);
+            float motor;
+            if(model==1){
+                motor=.34f*sine(phase)+.28f*sine(phase*2)+.18f*sine(phase*3)
+                    +load*.13f*sine(phase*5)+.17f*sine(phase*.5f)+rumble*.28f;
+            }else if(model==2){
+                motor=.39f*sine(phase*.25f)+.30f*sine(phase*.5f)+.22f*sine(phase)
+                    +.11f*sine(phase*2)+rumble*.65f+load*.05f*(n-road);
+            }else{
+                motor=.43f*sine(phase+.06f*sine(phase*.5f))+.27f*sine(phase*2)
+                    +.16f*sine(phase*3)+.19f*sine(phase*.5f)+rumble*(.42f+.3f*load);
+            }
             motor*=drive*(.32f+.22f*load+.06f*boost)*(1-.68f*cut);
 
             wind+=.024f*(n-wind);road+=.24f*(n-road);
@@ -125,7 +145,17 @@ final class RaceMixer {
                 +kerb*(.12f*sine(phase*.25f)+.15f*rumble)+impact*.21f*(road-wind));
             float transients=0;
             for(Voice v:voices)transients+=v.sample(n);
-            float sample=master*(engine*motor+fx*(tyres+transients)+environment*air);
+            if(shiftCursor<clutch.length){
+                transients+=clutch[(int)shiftCursor]*(.64f/32768);
+                shiftCursor+=shiftRate;
+            }
+            musicGain+=(targetMusic-musicGain)*(targetMusic>musicGain?.00019f:.0006f);
+            float bed=0;
+            if(theme.length>0 && musicGain>.0001f){
+                bed=theme[playhead++]*(musicGain/32768);
+                if(playhead==theme.length)playhead=0;
+            }
+            float sample=master*(bed+engine*motor+fx*(tyres+transients)+environment*air);
             pcm[i]=(short)(31000*sample/(1+Math.abs(sample)));
         }
     }
