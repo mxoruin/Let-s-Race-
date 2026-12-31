@@ -97,6 +97,8 @@ pub struct Surface {
     pub ground: Handle<Image>,
     #[texture(16)]
     pub rain: Handle<Image>,
+    #[uniform(17)]
+    pub road_ambient: Vec4,
 }
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 pub enum Layer {

@@ -1,14 +1,27 @@
 //! Native navigation. Commit exactly once behind an opaque frame.
 use super::*;
+use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::{
     render_asset::RenderAssetUsages,
     render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
+use std::sync::{
+    atomic::{AtomicU8, Ordering},
+    Arc,
+};
 use theme::*;
+
+// Each reveal owns its own acknowledgement. An older frame in flight
+// cannot release the next scene's cover.
+#[derive(Resource, Default, Clone, ExtractResource)]
+pub(crate) struct Reveal(pub Option<Arc<AtomicU8>>);
+
 pub struct Navigation;
 impl Plugin for Navigation {
     fn build(&self, app: &mut App) {
         app.init_resource::<Transition>()
+            .init_resource::<Reveal>()
+            .add_plugins(ExtractResourcePlugin::<Reveal>::default())
             .add_systems(Startup, spawn)
             .add_systems(PreUpdate, step.after(settings::sync).before(ui::input))
             .add_systems(Update, draw);
@@ -41,6 +54,7 @@ pub struct Transition {
     elapsed: f32,
     reverse: bool,
     incoming: bool,
+    waiting: f32,
 
     pub cover: f32,
     pub zoom: f32,
@@ -82,6 +96,7 @@ impl Transition {
 }
 fn step(
     mut t: ResMut<Transition>,
+    mut reveal: ResMut<Reveal>,
     mut s: ResMut<Session>,
     o: Res<settings::Options>,
     time: Res<Time<Real>>,
@@ -103,6 +118,7 @@ fn step(
         return;
     }
     if !window.focused {
+        reveal.0 = None;
         if s.phase == Phase::Driving {
             s.phase = Phase::Paused;
         }
@@ -110,6 +126,13 @@ fn step(
         return;
     }
     let (out, entry) = t.effect.durations();
+    if let Some(ready) = &reveal.0 {
+        t.waiting += time.delta_secs();
+        if ready.load(Ordering::Acquire) < 2 && t.waiting < 2.0 {
+            return;
+        }
+        reveal.0 = None;
+    }
     t.elapsed += time.delta_secs().min(0.05) * 1000.;
     if !t.incoming && (o.reduced || t.elapsed >= out) {
         t.incoming = true;
@@ -121,11 +144,12 @@ fn step(
             s.camera = o.camera as usize;
             if target == Phase::Driving {
                 settings::call("ignition");
+                reveal.0 = Some(Arc::new(AtomicU8::new(0)));
             }
         }
         s.phase = target;
     }
-    if o.reduced || t.incoming && t.elapsed >= entry {
+    if (o.reduced && reveal.0.is_none()) || t.incoming && t.elapsed >= entry {
         *t = default();
         return;
     }

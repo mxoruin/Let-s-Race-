@@ -44,7 +44,7 @@ struct Vehicle;
 fn main() {
     let mut app = App::new();
     settings::loading(12);
-    app.insert_resource(ClearColor(Color::srgb_u8(126, 199, 230)))
+    app.insert_resource(ClearColor(theme::BLACK))
         .insert_resource(Time::<Fixed>::from_hz(HZ))
         .init_resource::<Session>()
         .init_resource::<settings::Options>()
@@ -84,12 +84,21 @@ fn main() {
 }
 
 fn loading_complete(
+    reveal: Option<Res<transitions::Reveal>>,
     cache: Res<bevy::render::render_resource::PipelineCache>,
     views: Query<&bevy::render::camera::ExtractedCamera>,
     mut sent: Local<bool>,
     mut ready: Local<bool>,
     mut progress: Local<i32>,
 ) {
+    if let Some(frames) = reveal.as_ref().and_then(|r| r.0.as_ref()) {
+        use std::sync::atomic::Ordering;
+        if views.is_empty() || cache.waiting_pipelines().next().is_some() {
+            frames.store(0, Ordering::Release);
+        } else {
+            frames.fetch_add(1, Ordering::Release);
+        }
+    }
     if *sent {
         return;
     }

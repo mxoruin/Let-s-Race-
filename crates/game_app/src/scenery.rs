@@ -498,6 +498,7 @@ pub fn setup(
         lattice: images.add(environment::lattice()),
         ground: images.add(environment::beam_ground()),
         rain: images.add(environment::rain()),
+        road_ambient: environment::road_ambient(),
         sun: Vec3::from(environment::SUN).extend(0.),
         tint: Vec3::from(environment::TINT).extend(1.),
     });

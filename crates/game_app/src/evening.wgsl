@@ -22,6 +22,7 @@ fn noise(p:vec2<f32>) -> f32 {
     return textureSampleLevel(lattice,tile_sampler,(c+t+0.5)/512.,0.).r;
 }
 @group(2) @binding(16) var rain: texture_2d<f32>;
+@group(2) @binding(17) var<uniform> road_ambient:vec4<f32>;
 fn drizzle(pixel:vec2<f32>) -> f32 {
     let p=vec2<f32>(pixel.x+pixel.y*0.16,pixel.y)/view.viewport.w;
     return textureSampleLevel(rain,tile_sampler,vec2<f32>(p.x*0.5,p.y-globals.time*1.24),0.).r;
@@ -156,6 +157,7 @@ fn shade(in:VertexOutput) -> vec4<f32> {
 #endif
     {
         var shading_normal=normal;
+        var asphalt=false;
         var head=vec3<f32>(0.);
 #ifndef CAR_BODY
         head=headlights(pos);
@@ -163,6 +165,10 @@ fn shade(in:VertexOutput) -> vec4<f32> {
 #ifdef COURSE_SURFACE
 #ifndef VERTEX_TANGENTS
         if in.color.a<0.75 {
+            // Asphalt strips are horizontal. Reuse the upward sky probe instead
+            // of computing a different derivative-based direction per fragment.
+            shading_normal=vec3<f32>(0.,1.,0.);
+            asphalt=true;
             // Anchor wet areas in track space, with small ripples breaking up the glint.
             let p=pos.xz;
             let grain=textureLoad(lattice,vec2<i32>(floor(p*46.)) & vec2<i32>(511),0).r;
@@ -197,7 +203,8 @@ fn shade(in:VertexOutput) -> vec4<f32> {
             let shadow=fetch_directional_shadow(0u,in.world_position,bias_normal,view_z);
             visibility=1.-0.86*(1.-shadow)*(1.-smoothstep(52.,72.,-view_z));
         }
-        let ambient=ibl(shading_normal,3.);
+        var ambient=road_ambient.rgb;
+        if !asphalt {ambient=ibl(shading_normal,3.);}
         let direct=max(0.,dot(shading_normal,sun))*sunlight.rgb*visibility;
 #ifdef COURSE_SURFACE
         // Lift indirect light on terrain only, preserving the dusk sky and vehicle paint.

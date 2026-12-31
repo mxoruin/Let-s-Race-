@@ -100,6 +100,20 @@ pub(super) fn atlas() -> Image {
         bevy::image::ImageSampler::Descriptor(bevy::image::ImageSamplerDescriptor::linear());
     image
 }
+// Match the bilinear centre sample of the diffuse slice at oct_uv(+Y).
+pub fn road_ambient() -> Vec4 {
+    let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/probes.bin"));
+    let mut c = Vec3::ZERO;
+    for y in [895, 896] {
+        for x in [127, 128] {
+            let i = (y * 256 + x) * 4;
+            c += Vec3::new(bytes[i] as f32, bytes[i + 1] as f32, bytes[i + 2] as f32);
+        }
+    }
+    c /= 4. * 255.;
+    (c * c * 16.).extend(0.)
+}
+
 pub(super) fn baked(bytes: &[u8], width: u32) -> Image {
     let mut image = Image::new(
         Extent3d {

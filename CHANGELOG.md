@@ -1,3 +1,9 @@
+## 0.1.26 • Race start and dusk visibility
+
+- Keep the transition opaque until two render frames with no pending pipelines, with a two-second fallback. Use a dark clear colour during scene changes.
+- Retain the brighter terrain and cached rain from 0.1.25. Compute the flat asphalt's diffuse sky sample once when creating the scene.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.25 • Dusk visibility
 
 - Lift indirect lighting on roads, trees and cliffs while retaining sky exposure and car paint.
