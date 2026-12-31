@@ -1,3 +1,7 @@
+## 0.1.9 • Launcher icon
+
+- Use the supplied IconKitchen artwork for adaptive, themed and legacy Android launcher icons.
+
 ## 0.1.8 • Native launch animation and HUD refinements
 
 - Correct the direction of horizontal garage swipes and tilt steering in both landscape orientations.
