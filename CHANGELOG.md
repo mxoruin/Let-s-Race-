@@ -1,3 +1,9 @@
+## 0.1.27 • Race entry
+
+- Hold the scene cover through six settled render frames so streamed cliff geometry can reach the renderer. A five-second fallback prevents an indefinite wait.
+- Includes brighter terrain, cached rain and the flat road lighting optimization.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.26 • Race start and dusk visibility
 
 - Keep the transition opaque until two render frames with no pending pipelines, with a two-second fallback. Use a dark clear colour during scene changes.

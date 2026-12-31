@@ -128,7 +128,9 @@ fn step(
     let (out, entry) = t.effect.durations();
     if let Some(ready) = &reveal.0 {
         t.waiting += time.delta_secs();
-        if ready.load(Ordering::Acquire) < 2 && t.waiting < 2.0 {
+        // Mesh uploads and visibility extraction can precede the first
+        // request for a cliff pipeline. Allow that work to enter the queue.
+        if ready.load(Ordering::Acquire) < 6 && t.waiting < 5.0 {
             return;
         }
         reveal.0 = None;

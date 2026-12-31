@@ -92,8 +92,17 @@ fn loading_complete(
     mut progress: Local<i32>,
 ) {
     if let Some(frames) = reveal.as_ref().and_then(|r| r.0.as_ref()) {
+        use bevy::render::render_resource::CachedPipelineState;
         use std::sync::atomic::Ordering;
-        if views.is_empty() || cache.waiting_pipelines().next().is_some() {
+        if views.is_empty()
+            || cache.waiting_pipelines().next().is_some()
+            || cache.pipelines().any(|p| {
+                matches!(
+                    p.state,
+                    CachedPipelineState::Queued | CachedPipelineState::Creating(_)
+                )
+            })
+        {
             frames.store(0, Ordering::Release);
         } else {
             frames.fetch_add(1, Ordering::Release);
