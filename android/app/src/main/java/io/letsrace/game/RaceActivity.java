@@ -83,8 +83,8 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
         runOnUiThread(()->{
             if(isDestroyed()||isFinishing())return;
             prompt=new android.app.AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("Car credits · Non-commercial")
-                .setMessage("BMW M4 Widebody | www.vecarz.com — vecarz, CC BY-NC-SA 4.0. Repacked with 18 textures.\n\n2019 Bugatti Divo — Ddiaz Design, CC BY-NC-SA 4.0.\n\n2021 Lamborghini Countach LPI 800-4 — Lexyc16, CC BY-NC 4.0.\n\nIn-game changes include scaling, lighting, paint and impact deformation. Same licenses apply.\nhttps://creativecommons.org/licenses/by-nc-sa/4.0/\nhttps://creativecommons.org/licenses/by-nc/4.0/")
+                .setTitle("Car and scenery credits")
+                .setMessage("BMW M4 Widebody | www.vecarz.com — vecarz, CC BY-NC-SA 4.0. Repacked with 18 textures.\n\n2019 Bugatti Divo — Ddiaz Design, CC BY-NC-SA 4.0.\n\n2021 Lamborghini Countach LPI 800-4 — Lexyc16, CC BY-NC 4.0.\n\nIn-game changes include scaling, lighting, paint and impact deformation. Same licenses apply.\nhttps://creativecommons.org/licenses/by-nc-sa/4.0/\nhttps://creativecommons.org/licenses/by-nc/4.0/\n\nSakura Tree 01 - Low Poly Model by Jogoss\nhttps://sketchfab.com/3d-models/147ae7d0d332456a99ec6195e9b0cd4f\n\nOak trees by DJMaesen\nhttps://sketchfab.com/3d-models/d841c3bcc5324daebee50f45619e05fc\n\nTrees adapted for scale, mesh batching, texture sampling and lighting. Both CC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/")
                 .setPositiveButton("Close",null).show();
         });
     }

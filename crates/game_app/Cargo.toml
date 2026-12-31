@@ -14,5 +14,5 @@ garage_model = { path = "../garage_model" }
 serde_json = "1"
 
 [build-dependencies]
-image = { version = "0.24.9", default-features = false, features = ["hdr"] }
+image = { version = "0.24.9", default-features = false, features = ["hdr","png"] }
 glam = "0.29"

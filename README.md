@@ -1,5 +1,12 @@
 # Let's Race
 
+### Roadside trees
+
+- [Sakura Tree 01 - Low Poly Model](https://sketchfab.com/3d-models/sakura-tree-01-low-poly-model-147ae7d0d332456a99ec6195e9b0cd4f) by [Jogoss](https://sketchfab.com/thejogoss9), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Converted axes and scale, combined bark and flowers, removed unused UV sets, packed indices and replaced blended transparency with masked petals.
+- [Oak trees](https://sketchfab.com/3d-models/oak-trees-d841c3bcc5324daebee50f45619e05fc) by [DJMaesen](https://sketchfab.com/bumstrum), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Baked transforms, resized and merged 198 meshes into three variants. The mobile tree shader uses the original base colour and alpha textures with vertex normals. It omits separate oak normal and metallic-roughness textures.
+
+Run `python3 scripts/pack_sakura.py path/to/sakura.glb` and `python3 scripts/pack_oaks.py path/to/oak_trees.glb` to regenerate the checked-in assets from those specific exports. Each mesh and material is shared across streamed chunks for automatic Bevy instancing. Visible instances still need rasterization for each view and shadow pass.
+
 ### Race rendering checks in 0.1.45
 
 Run `cargo run -p garage_model --example inspect -- path/to/*.glb` with the downloaded models named by asset ID. The race loader removes repeat faces sharing the same three vertex IDs after clustering. BMW went from 45,363 to 40,107 triangles, Divo from 38,568 to 35,191 and Countach from 24,476 to 22,222. All three kept their previous vertex counts. Circuit strips now carry their horizontal normal components in UV0. Rebuilding bent rails refreshes this data.

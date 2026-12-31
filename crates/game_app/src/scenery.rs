@@ -1,10 +1,11 @@
 //! Shared vehicle, garage and streamed outdoor meshes.
 use super::*;
 mod instances;
+pub mod sakura;
 use crate::weather::{Layer, Surface};
 use instances::{Props, Shape};
 #[derive(Resource)]
-pub struct RoadMaterial(Handle<Surface>, Handle<Surface>);
+pub struct RoadMaterial(Handle<Surface>, Handle<Surface>, [Handle<sakura::Tree>; 2]);
 use bevy::render::mesh::MeshAabb;
 use bevy::render::{
     mesh::Indices, render_asset::RenderAssetUsages, render_resource::PrimitiveTopology,
@@ -49,7 +50,12 @@ impl Batch {
     // horizontal normal components once, including after a fence impact.
     fn circuit_mesh(self) -> Mesh {
         let mut normals = Vec::with_capacity(self.points.len());
-        for quad in self.points.chunks_exact(4) {
+        for (q, quad) in self.points.chunks_exact(4).enumerate() {
+            if self.colors[q * 4][3] == 0.5 {
+                // Asphalt carries cross-road distance for grime and wheel tracks.
+                normals.extend([[-7., 0.], [7., 0.], [7., 0.], [-7., 0.]]);
+                continue;
+            }
             let edge = Vec3::from(quad[3]) - Vec3::from(quad[0]);
             let n = if quad[1][1] == quad[0][1] {
                 [0., 0.]
@@ -86,7 +92,7 @@ pub struct Track;
 #[derive(Component)]
 pub struct Chunk(i32, usize, u32);
 #[derive(Component)]
-pub(crate) struct Mounted(Entity, Entity, Option<Entity>, bool);
+pub(crate) struct Mounted(Entity, Entity, Option<Entity>);
 type Section = (Mesh, Option<Mesh>, Props, Props);
 fn section(index: i32, detail: usize, rails: &game_core::Rails) -> Section {
     let mut props = Props::default();
@@ -120,6 +126,9 @@ pub fn refresh(
     road_material: Res<RoadMaterial>,
     layers: Query<&MeshMaterial3d<Surface>, Or<(With<Track>, With<Vehicle>)>>,
 ) {
+    if library.tree != road_material.2 {
+        library.tree = road_material.2.clone();
+    }
     let race = s.phase != Phase::Grid;
     if !s.preparing && *paint != (s.model, s.paint, s.car.dents, s.imported, race) {
         let mut source_normals = None;
@@ -194,19 +203,10 @@ pub fn refresh(
                     );
                     commands.entity(entity).insert((
                         Chunk(*index, *detail, current),
-                        Mounted(group, old.1, old.2, slot >= 5),
+                        Mounted(group, old.1, old.2),
                         road.compute_aabb().unwrap(),
                         Mesh3d(meshes.add(road)),
                     ));
-                }
-                let far = slot >= 5;
-                if far != old.3 {
-                    library.lod(&mut commands, &mut meshes, old.1, far);
-                    if current == *revision {
-                        commands
-                            .entity(entity)
-                            .insert(Mounted(old.0, old.1, old.2, far));
-                    }
                 }
                 loaded[slot] = true;
                 continue;
@@ -227,7 +227,7 @@ pub fn refresh(
     } else {
         let (x, z, _) = course(s.car.meters, 0.);
         backdrop.translation = Vec3::new(x, 0., z);
-        for (slot, (index, ready)) in wanted.into_iter().zip(loaded).enumerate() {
+        for (index, ready) in wanted.into_iter().zip(loaded) {
             if ready {
                 continue;
             }
@@ -263,10 +263,6 @@ pub fn refresh(
                 entity,
                 false,
             );
-            let far = slot >= 5;
-            if far {
-                library.lod(&mut commands, &mut meshes, fixed, true);
-            }
             let group = library.spawn(
                 &mut commands,
                 &mut meshes,
@@ -275,9 +271,7 @@ pub fn refresh(
                 entity,
                 false,
             );
-            commands
-                .entity(entity)
-                .insert(Mounted(group, fixed, cliff, far));
+            commands.entity(entity).insert(Mounted(group, fixed, cliff));
         }
     }
     if *previous != Some((grid, options.detail)) {
@@ -327,6 +321,9 @@ fn sky() -> Batch {
     }
     b.block([0., -0.6, 0.], [900., 1., 900.], 0x688644);
     b
+}
+pub(crate) fn planting(i: i32, detail: usize) -> bool {
+    i % 5 == 2 && i % 8 != 0 && (detail != 0 || i % 2 == 0)
 }
 fn circuit(
     detail: usize,
@@ -432,33 +429,25 @@ fn circuit(
             if cliffs::side(index) == Some(side) {
                 continue;
             }
-            if i % 5 != 2 || i % 8 == 0 {
-                continue;
-            }
-            if detail == 0 && i % 2 != 0 {
+            if !planting(i, detail) {
                 continue;
             }
             let seed = (i * 41) % 107;
             let d = 13.5;
             let base = p(i, d * side, 0.);
-            let height = if sector == 1 {
-                4. + (seed % 6) as f32
-            } else {
-                5. + (seed % 11) as f32
-            };
             let angle = seed as f32 * 0.71;
             if (i / 18) % 3 != 1 {
-                let size = 0.85 + (seed % 7) as f32 * 0.045;
-                props
-                    .as_deref_mut()
-                    .unwrap()
-                    .place(Shape::Sakura, base, Vec3::splat(size), angle);
-            } else {
-                let width = height / 8.;
                 props.as_deref_mut().unwrap().place(
-                    Shape::Pine(sector),
+                    Shape::Sakura,
                     base,
-                    Vec3::new(width, (height + 1.55) / 9.55, width),
+                    Vec3::ONE,
+                    angle + side * 0.93,
+                );
+            } else {
+                props.as_deref_mut().unwrap().place(
+                    Shape::Oak((seed % 3) as usize),
+                    base,
+                    Vec3::ONE,
                     angle,
                 );
             }
@@ -496,6 +485,7 @@ pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<Surface>>,
+    mut trees: ResMut<Assets<sakura::Tree>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let beams = crate::weather::Beams::new(&device);
@@ -534,7 +524,11 @@ pub fn setup(
         layer: Layer::Backdrop,
         ..base
     });
-    commands.insert_resource(RoadMaterial(road, backdrop.clone()));
+    commands.insert_resource(RoadMaterial(
+        road,
+        backdrop.clone(),
+        [false, true].map(|oak| trees.add(sakura::material(&mut images, oak))),
+    ));
     commands.insert_resource(bevy::pbr::DirectionalLightShadowMap { size: 768 });
     commands.spawn((
         DirectionalLight {

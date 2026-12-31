@@ -64,6 +64,7 @@ fn main() {
             ..default()
         }))
         .add_plugins(weather::Evening)
+        .add_plugins(scenery::sakura::install)
         .add_plugins(city::Avenue)
         .add_plugins(ui::RaceUi)
         .add_plugins(hud::Hud)

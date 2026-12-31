@@ -102,12 +102,24 @@ struct Trail {
     @builtin(position) position:vec4<f32>,
     @location(0) uv:vec2<f32>,
     @location(1) params:vec4<f32>,
+    @location(2) @interpolate(flat) petal:u32,
 }
 @vertex fn trail_vertex(@builtin(vertex_index) i:u32,@location(0) ends:vec4<f32>,@location(1) params:vec4<f32>)->Trail{
     let corners=array<vec2<f32>,6>(vec2<f32>(-1.,-1.),vec2<f32>(1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,1.));
     let uv=corners[i];
     var pos:vec3<f32>;
-    if params.y>0. {
+    let petal=ends.w==1. && params.x<0.08;
+    if petal {
+        let rot=vec2<f32>(cos(ends.z),sin(ends.z));
+        let offset=(rot*uv.x+vec2<f32>(-rot.y,rot.x)*uv.y*0.64)*params.x;
+        if params.y>0. {
+            let eye=normalize(camera.eye.xz-ends.xy);
+            let p=ends.xy+vec2<f32>(eye.y,-eye.x)*offset.x;
+            pos=vec3<f32>(p.x,params.y+offset.y,p.y);
+        }else{
+            pos=vec3<f32>(ends.x+offset.x,0.016,ends.y+offset.y);
+        }
+    }else if params.y>0. {
         let look=normalize(camera.eye.xz-ends.xy);
         let p=ends.xy+vec2<f32>(look.y,-look.x)*uv.x*params.x;
         pos=vec3<f32>(p.x,params.y*(1.+uv.y),p.y);
@@ -120,9 +132,16 @@ struct Trail {
     out.position=camera.clip*vec4<f32>(pos,1.);
     out.uv=uv;
     out.params=params;
+    out.petal=select(0u,1u,petal);
     return out;
 }
 @fragment fn trail_fragment(in:Trail)->@location(0) vec4<f32>{
+    if in.petal==1u {
+        let p=in.uv;
+        let d=dot(p,p)+0.29*p.x*p.y*p.y+max(0.,p.x-0.65-abs(p.y))*1.6;
+        let tint=mix(vec3<f32>(0.62,0.105,0.18),vec3<f32>(1.,0.67,0.72),0.52+0.34*p.x+0.12*in.params.w);
+        return vec4<f32>(tint*select(0.65,1.,in.params.y>0.),in.params.z*(1.-smoothstep(0.65,1.,d)));
+    }
     if in.params.y==0. {
         let grooves=0.82+0.18*cos(in.uv.x*19.);
         return vec4<f32>(0.009,0.009,0.013,in.params.z*grooves*(1.-smoothstep(0.7,1.,abs(in.uv.x))));

@@ -1,3 +1,9 @@
+## 0.1.47 • Sakura avenues
+
+- Replace procedural trees with instanced Sakura by Jogoss and three oak variants by DJMaesen, CC BY 4.0. Add windblown and settled petals, tyre wear and gritty road edges.
+- Rear lamps respond to braking and exhaust glow follows engine load. Phone FPS remains unverified.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.46 • Android depth bandwidth
 
 - Let the GPU discard the single race camera's depth buffer after opaque and masked draws when no later pass needs it. Keep depth testing, shadows, HDR, lighting and resolution unchanged.

@@ -2,6 +2,41 @@ use std::{env, fs, path::PathBuf};
 mod bake;
 mod materials;
 fn main() {
+    for name in ["bark", "blossom", "oak_trunk", "oak_leaf"] {
+        let path = format!("sakura/{name}.png");
+        println!("cargo:rerun-if-changed={path}");
+        let mut img = image::open(path).unwrap().to_rgba8();
+        let mut bytes = Vec::new();
+        loop {
+            bytes.extend_from_slice(img.as_raw());
+            if img.height() == 1 {
+                break;
+            }
+            // Alpha-weighted RGB prevents dark fringes around flower cards.
+            let mut next = image::RgbaImage::new((img.width() / 2).max(1), img.height() / 2);
+            for (x, y, pixel) in next.enumerate_pixels_mut() {
+                let mut sum = [0u32; 4];
+                for i in 0..4 {
+                    let p = img.get_pixel((2 * x + i % 2).min(img.width() - 1), 2 * y + i / 2);
+                    let a = p[3] as u32;
+                    for j in 0..3 {
+                        sum[j] += a * p[j] as u32;
+                    }
+                    sum[3] += a;
+                }
+                for j in 0..3 {
+                    pixel[j] = (sum[j] / sum[3].max(1)) as u8;
+                }
+                pixel[3] = ((sum[3] + 2) / 4) as u8;
+            }
+            img = next;
+        }
+        fs::write(
+            PathBuf::from(env::var("OUT_DIR").unwrap()).join(name),
+            bytes,
+        )
+        .unwrap();
+    }
     println!("cargo:rerun-if-changed=materials.rs");
     fs::write(
         PathBuf::from(env::var("OUT_DIR").unwrap()).join("surfaces.bin"),

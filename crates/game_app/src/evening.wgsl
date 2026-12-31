@@ -162,6 +162,24 @@ fn shade(in:VertexOutput) -> vec4<f32> {
     let dx=dpdx(in.uv);
     let dy=dpdy(in.uv);
     let footprint=length(abs(dx)+abs(dy));
+    // Rear lenses use the source trim colour to avoid lighting red paint.
+    if in.uv_b.y>1.55 && outdoors>0.5 {
+        let ax=abs(in.uv_b.x);
+        let height=(in.uv.x-in.uv_b.x)/0.73;
+        let model=scene.visual.w;
+        let level=select(0.775,select(0.724,0.655,model>1.5),model>0.5);
+        let red=in.color.r>max(0.016,2.*max(in.color.g,in.color.b)) && in.color.a<1.5;
+        if red && abs(height-level)<0.088 && ax>0.25 {
+            let core=1.-smoothstep(0.012,0.069,abs(height-level));
+            return vec4<f32>(vec3<f32>(1.,0.004,0.009)*(0.23+core*0.19+scene.visual.x*(1.15+core*0.85)),1.);
+        }
+        let port=select(vec2<f32>(0.53,0.282),select(vec2<f32>(0.315,0.32),vec2<f32>(0.108,0.305),model>1.5),model>0.5);
+        let radius=length(vec2<f32>(abs(ax-port.x)-0.055,height-port.y));
+        if radius<0.062 && in.uv_b.y>1.83 {
+            let glow=(1.-smoothstep(0.012,0.061,radius))*(0.24+scene.visual.z*5.);
+            return vec4<f32>(in.color.rgb*0.38+vec3<f32>(1.,0.095,0.012)*glow,1.);
+        }
+    }
     if in.color.a>3.5 || (in.color.a>1.5 && in.color.a<2.5) {
         return vec4<f32>(ember(in,dir,footprint,dx,dy),1.);
     }
@@ -277,6 +295,17 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         }
         if asphalt{
             let p=pos.xz;
+#ifdef TRACK_STRIPS
+            // Broken tyre bands follow the bends. Windblown grit collects
+            // just inside the kerbs and shares the existing surface grain.
+            let lane=abs(in.uv.x);
+            let grit=smoothstep(4.1,6.45,lane+stains*0.9);
+            let dust=grit*smoothstep(0.37,0.78,h*0.51+stains*0.49);
+            let rubber=1.-smoothstep(0.055,0.34,abs(abs(lane-2.85)-0.83+(stains-0.5)*0.4));
+            color*=1.-0.26*rubber*(0.28+stains)-0.18*(1.-smoothstep(0.14,0.5,h));
+            color=mix(color,vec3<f32>(0.157,0.106,0.065)*detail.a,dust*0.78);
+            rough+=0.08*dust;
+#endif
             let wet=smoothstep(0.51,0.69,noise(p*0.39)*0.76+noise(p*2.7)*0.24);
             color*=1.-wet*0.53;
             rough=mix(rough,0.19,wet);

@@ -36,17 +36,28 @@ impl Beams {
     }
 }
 fn follow_vehicle(
+    s: Res<crate::Session>,
     car: Single<&Transform, With<crate::Vehicle>>,
     mut lamps: ResMut<Beams>,
     capture: Res<crate::visuals::Capture>,
 ) {
+    let reverse = s.car.gear < 0 && !s.controls.manual;
+    let braking = s.controls.handbrake
+        || if reverse {
+            s.controls.gas
+        } else {
+            s.controls.brake
+        };
+    let heat = (s.car.rpm / 8000.).clamp(0., 1.);
     let visual = Vec4::new(
-        0.,
+        if braking { 1. } else { 0. },
         capture
             .frame
             .map_or(-1., |f| f as f32 / game_core::HZ as f32),
-        0.,
-        0.,
+        heat * heat
+            * (if s.controls.gas { 1. } else { 0.48 })
+            * (0.9 + 0.1 * (s.car.seconds * 36.).sin()),
+        s.model as f32,
     );
     if lamps.visual != visual {
         lamps.visual = visual;
