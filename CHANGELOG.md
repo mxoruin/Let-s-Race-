@@ -1,3 +1,9 @@
+## 0.1.30 • Shared scenery and engine sound
+
+- Instance trees, posts, signs, start markings, garage lighting and furnishings with shared Bevy meshes. Cache local bounds for streaming and separate rail attachments from fixed props.
+- Add three generated exhaust loops, retain the sampled shift and garage music, and avoid a second frame limiter on displays already paced by FIFO at the target. CAP shows software sleep time.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.28 • Garage and blossom trees
 
 - Warm and cool garage lights, an original looping lobby instrumental, a music slider and a sampled gear change. Engine voicing follows the selected car.

@@ -1,10 +1,12 @@
 //! Bevy batches identical mesh/material handles into instanced draws per view.
 //! The chunk owns its instances, so streaming removes the entire group at once.
 use super::*;
+use bevy::render::primitives::Aabb;
 use std::collections::HashMap;
 #[derive(Clone, Copy, Hash, Eq, PartialEq, Debug)]
 pub(super) enum Shape {
     Box(u32),
+    Checker,
     Pine(i32),
     Sakura,
     Countdown(i32),
@@ -27,7 +29,7 @@ impl Props {
 }
 #[derive(Default)]
 pub(crate) struct Library {
-    handles: HashMap<Shape, Handle<Mesh>>,
+    handles: HashMap<Shape, (Handle<Mesh>, Aabb)>,
     garage: Option<Entity>,
 }
 impl Library {
@@ -46,16 +48,43 @@ impl Library {
         if garage {
             self.garage = Some(group);
         }
+        let mut walls = [None; 5];
         for (shape, transform) in props.0 {
-            let handle = self
-                .handles
-                .entry(shape)
-                .or_insert_with(|| meshes.add(shape.mesh()));
+            // Separate the four garage walls and the centre bay for group visibility.
+            let area = if garage {
+                let p = transform.translation;
+                let side = if p.z < -6. {
+                    0
+                } else if p.x > 6. {
+                    1
+                } else if p.z > 6. {
+                    2
+                } else if p.x < -6. {
+                    3
+                } else {
+                    4
+                };
+                *walls[side].get_or_insert_with(|| {
+                    commands
+                        .spawn((Transform::default(), Visibility::Inherited, ChildOf(group)))
+                        .id()
+                })
+            } else {
+                group
+            };
+            let (handle, bounds) = self.handles.entry(shape).or_insert_with(|| {
+                // Render-only meshes leave the main world after the first frame.
+                // Keep the local bounds for every later streamed instance.
+                let mesh = shape.mesh();
+                let bounds = mesh.compute_aabb().expect("nonempty prop");
+                (meshes.add(mesh), bounds)
+            });
             let mut e = commands.spawn((
                 Mesh3d(handle.clone()),
                 MeshMaterial3d(material.clone()),
                 transform,
-                ChildOf(group),
+                *bounds,
+                ChildOf(area),
             ));
             if garage {
                 e.insert(bevy::pbr::NotShadowCaster);
@@ -75,6 +104,20 @@ impl Shape {
         let base = Vec3::ZERO;
         match self {
             Shape::Box(color) => b.block([0.; 3], [1.; 3], color),
+            Shape::Checker => {
+                for i in 0..2 {
+                    for j in 0..2 {
+                        let p = Vec3::new(i as f32 * 0.5, 0., -(j as f32) * 0.5);
+                        let x = 0.5 * Vec3::X;
+                        let z = -0.5 * Vec3::Z;
+                        b.face(
+                            [p, p + x, p + x + z, p + z],
+                            if i == j { WHITE } else { INK },
+                            1.,
+                        );
+                    }
+                }
+            }
             Shape::Countdown(bars) => {
                 let at = |x, y, z| Vec3::new(x, y, z);
                 b.face(

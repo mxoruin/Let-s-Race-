@@ -474,14 +474,13 @@ fn circuit(
     if index != 0 {
         return b;
     }
-    for i in 0..24 {
-        for j in 0..2 {
-            props.block(
-                [i as f32 * 0.5 - 5.75, 0.01, -4. - j as f32 * 0.5],
-                [0.5, 0.01, 0.5],
-                if (i + j) % 2 == 0 { WHITE } else { INK },
-            );
-        }
+    for i in 0..12 {
+        props.place(
+            Shape::Checker,
+            Vec3::new(i as f32 - 6., 0.018, -3.75),
+            Vec3::ONE,
+            0.,
+        );
     }
     for s in [-1., 1.] {
         props.block([s * 10.65, 3.8, -4.], [0.55, 7.6, 0.55], INK);
