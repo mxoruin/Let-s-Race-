@@ -43,20 +43,20 @@ struct Output {
     let uv=metres/size;
     let base=textureSample(maps,filtering,uv,2*k);
     let detail=textureSample(maps,filtering,uv,2*k+1);
-    let stain=textureSample(maps,filtering,metres*0.067,8).a;
+    let stain=textureSample(maps,filtering,metres*0.067,2).a;
     let n=relief(in.normal.xyz,t,detail.xy);
     let v=normalize(in.ray);
     let l=vec3<f32>(0.0714,0.10565,-0.99184);
     let metal=in.finish.z;
-    let glass=k==4;
+
     let tint=clamp(in.color.rgb*1.7+0.57,vec3<f32>(0.65),vec3<f32>(1.32));
     var albedo=select(base.rgb*tint,in.color.rgb*base.r*1.45,k==2);
     let dirt=(1.-smoothstep(0.,2.2,p.y))*(0.24+0.16*stain);
     let streak=textureSample(maps,filtering,metres*vec2<f32>(0.65,0.052),4).a;
     let down=fract((p.y-0.95)/3.25);
-    let rust=select(0.,(1.-smoothstep(0.,0.22,1.-down))*smoothstep(0.74,0.83,streak)*0.55,k<=1 && p.y>3.5);
+    let rust=select(0.,(1.-smoothstep(0.,0.22,1.-down))*smoothstep(0.77,0.82,streak)*0.43,in.finish.w>0.5 && in.finish.y>0.1);
     albedo=mix(albedo,vec3<f32>(0.22,0.064,0.018),rust);
-    albedo=min(vec3<f32>(0.8),albedo*(1.-dirt)*(0.86+0.18*stain+0.055*in.finish.y));
+    albedo=min(vec3<f32>(0.8),albedo*(1.-dirt)*(0.78+0.36*stain+0.055*in.finish.y));
     let rough=clamp(detail.z+dirt*0.35+rust*0.3,0.05,1.);
     let f0=mix(vec3<f32>(0.04),albedo,metal);
     let sky=vec3<f32>(0.53,0.62,0.77)*(0.72+n.y*0.25+0.28*smoothstep(0.,22.,p.y));

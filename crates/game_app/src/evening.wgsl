@@ -195,12 +195,14 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         let slab=pos.y<0.002 || all(abs(in.color.rgb-vec3<f32>(0.25,0.21,0.16))<vec3<f32>(0.035));
         let layer=select(4,2,slab);
         let scale=select(1.,1./2.4,slab);
-        let base=textureSampleGrad(maps,filtering,metres*scale,layer,du*scale,dv*scale);
-        let detail=textureSampleGrad(maps,filtering,metres*scale,layer+1,du*scale,dv*scale);
+        let stain=noise(metres*0.26);
+        let slabUV=metres*scale+vec2<f32>(stain*0.24,-stain*0.16);
+        let base=textureSampleGrad(maps,filtering,slabUV,layer,du*scale,dv*scale);
+        let detail=textureSampleGrad(maps,filtering,slabUV,layer+1,du*scale,dv*scale);
         let n=relief(normal,axis,detail.xy);
         let paint=min(in.color.rgb*base.rgb*select(1.45,3.4,slab),vec3<f32>(0.8));
         let gloss=environment(reflect(dir,n),detail.z)*(1.-detail.z)*0.065;
-        return vec4<f32>(paint*light*detail.a+gloss,1.);
+        return vec4<f32>(paint*light*detail.a*(0.91+0.14*stain)+gloss,1.);
     }
     let d=distance(dir,sun);
     let haze=mix(vec3<f32>(0.19,0.20,0.26),sunlight.rgb*0.62,exp(-3.*d));
@@ -225,12 +227,16 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         let paving=tag>4.5;
         let shoulder=tag>1.25 && tag<1.75;
         let rail=tag>1.75 && tag<2.25;
+        let foliage=tag>2.5 && tag<3.5;
         let layer=select(select(select(4,2,shoulder),10,paving),6,asphalt);
         let scale=select(select(select(1.,1./2.4,shoulder),1./1.6,paving),0.5,asphalt);
-        let tile=textureSampleGrad(maps,filtering,metres*scale,layer,du*scale,dv*scale);
-        let detail=textureSampleGrad(maps,filtering,metres*scale,layer+1,du*scale,dv*scale);
-        shading_normal=relief(normal,axis,detail.xy);
         let stains=noise(metres*0.134);
+        // Keep paving joints straight. Warp both channels of irregular surfaces together.
+        let warp=select(0.,stains-0.5,asphalt || shoulder);
+        let roadUV=metres*scale+vec2<f32>(0.61,-0.43)*warp;
+        let tile=textureSampleGrad(maps,filtering,roadUV,layer,du*scale,dv*scale);
+        let detail=textureSampleGrad(maps,filtering,roadUV,layer+1,du*scale,dv*scale);
+        shading_normal=relief(normal,axis,detail.xy);
         var rough=detail.z;
         color=select(min(color*tile.rgb*1.45,vec3<f32>(0.8)),tile.rgb,asphalt || shoulder || paving);
         color*=detail.a*(0.86+0.14*stains);
@@ -253,7 +259,7 @@ fn shade(in:VertexOutput) -> vec4<f32> {
                 color+=wet*sheen*(0.38+0.27*tile.a)*(1.-abs(dir.y));
             }
         }
-        color+=specular(shading_normal,-dir,sun,rough,vec3<f32>(0.04))*sunlight.rgb*0.24;
+        color+=select(1.,0.08,foliage)*specular(shading_normal,-dir,sun,rough,vec3<f32>(0.04))*sunlight.rgb*0.24;
 #endif
 #endif
         var bias_normal=vec3<f32>(0.,1.,0.);

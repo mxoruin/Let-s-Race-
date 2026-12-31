@@ -37,7 +37,10 @@ fn height(k: usize, u: f32, v: f32) -> f32 {
     let grain = noise(u, v, 241) - 0.5;
     let pores = noise(u, v, 70) - 0.5;
     let cloud = noise(u, v, 6) - 0.5;
-    let crack = 1. - smooth((noise(u + cloud * 0.06, v, 9) - 0.5).abs() * 34.);
+    // Broken fault lines rather than closed contours of a noise field.
+    let bend = cloud * 0.19 + (noise(u, v, 23) - 0.5) * 0.041 + pores * 0.014;
+    let fault = edge(u + v + bend).min(edge(v - u + 0.38 - bend) * 1.5);
+    let crack = (1. - smooth(fault * 108.)) * smooth((noise(u, v, 4) - 0.39) * 4.);
     let scratch = (1. - smooth(edge(v * 11. + u * 2. + cloud * 0.2) * 24.))
         * smooth((noise(u, v, 12) - 0.57) * 6.);
     match k {

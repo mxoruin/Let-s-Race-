@@ -1,3 +1,9 @@
+## 0.1.36 • Surface weathering
+
+- Broke up tiled cracks and stains across asphalt and concrete while keeping paving modules straight.
+- Restricted facade rust to individual wall panels below ledges and adjusted roadside foliage highlights.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.35 • Surface materials
 
 - Seven height-derived material sets with matching albedo, normal, roughness and occlusion, mip chains and 8× anisotropic sampling.

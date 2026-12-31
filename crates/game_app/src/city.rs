@@ -320,7 +320,7 @@ impl Batches {
             },
             (p.x * 1.72 + p.z * 2.39).sin(),
             if matches!(k, Pipe | Wire) { 1. } else { 0. },
-            0.,
+            if k == Wall { 1. } else { 0. },
         ]);
     }
     fn street(&mut self, m: f32) {

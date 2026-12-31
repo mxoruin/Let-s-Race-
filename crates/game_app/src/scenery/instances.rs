@@ -317,6 +317,11 @@ impl Shape {
                 }
             }
         }
+        if matches!(self, Shape::Pine(_) | Shape::Distant(_) | Shape::Sakura) {
+            for color in &mut b.colors {
+                color[3] = 3.;
+            }
+        }
         b.mesh()
     }
 }
