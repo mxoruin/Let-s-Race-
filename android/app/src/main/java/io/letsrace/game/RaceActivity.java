@@ -88,7 +88,10 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
                 .setPositiveButton("Close",null).show();
         });
     }
-    public int profileRender(){return getIntent().getBooleanExtra("profile_render",false) || getSharedPreferences("lr-settings-v1",MODE_PRIVATE).getInt("FPS",0)==2?1:0;}
+    public int profileRender(){
+        int fps = getSharedPreferences("lr-settings-v1", MODE_PRIVATE).getInt("FPS", 0);
+        return getIntent().getBooleanExtra("profile_render", fps == 1 || fps == 2) ? 1 : 0;
+    }
     public int surfaceSize(){ return surface; }
     public int captureTick(){return getIntent().getIntExtra("capture_frame",-1)+1;}
     public int captureDrift(){return getIntent().getIntExtra("capture_drift",0);}

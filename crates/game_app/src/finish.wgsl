@@ -10,7 +10,9 @@ fn specular(n:vec3<f32>,v:vec3<f32>,l:vec3<f32>,rough:f32,f0:vec3<f32>)->vec3<f3
     let d=nh*nh*(a*a-1.)+1.;
     let k=(rough+1.)*(rough+1.)*0.125;
     let mask=(nv*(1.-k)+k)*(nl*(1.-k)+k);
-    let f=f0+(1.-f0)*pow(1.-saturate(dot(v,h)),5.);
+    let edge=1.-saturate(dot(v,h));
+    let edge2=edge*edge;
+    let f=f0+(1.-f0)*(edge2*edge2*edge);
     return f*(nl*a*a/max(12.56637*d*d*mask,0.000001));
 }
 

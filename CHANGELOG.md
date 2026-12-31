@@ -1,3 +1,9 @@
+## 0.1.40 • Android frame timing
+
+- FPS Counter On now enables pass timing on startup. The pause screen identifies GPU measurements and CPU fallback. Select Light and restart for a counter without profiling overhead.
+- Sample the single sun shadow cascade directly and simplify Fresnel math. Physical phone performance is unverified.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.39 • Android course shading
 
 - Pack course normal XY, height and ambient occlusion into one filtered lookup. Reconstruct albedo and roughness in the shader. Four extra layers cost 1.33 MiB.

@@ -12,6 +12,7 @@ parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL","emulato
 parser.add_argument("--avd", help="Boot this AVD headlessly if the selected emulator is offline")
 parser.add_argument("--apk", type=Path, help="Install or update the preview before capture")
 parser.add_argument("--out", type=Path)
+parser.add_argument("--profile", action="store_true", help="Enable RaceProfile pass timings in Android logcat")
 args = parser.parse_args()
 if not 0 <= args.seconds <= 600:
     parser.error("seconds must be between 0 and 600")
@@ -46,6 +47,7 @@ wait_for(lambda: adb("shell","getprop","sys.boot_completed")=="1","Android boot 
 if args.apk:
     adb("install","--no-incremental","-r",str(args.apk),timeout=180)
 adb("shell","am","start","-S","-n",package+"/.RaceActivity",
+    "--ez","profile_render",str(args.profile).lower(),
     "--ei","capture_frame",str(frame),"--ei","capture_drift",str(int(args.drift)))
 pid = wait_for(lambda: adb("shell","pidof "+package+" || true"),"Game did not start",20)
 

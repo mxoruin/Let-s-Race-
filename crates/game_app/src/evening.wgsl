@@ -3,7 +3,7 @@
 @group(2) @binding(19) var filtering:sampler;
 #import bevy_pbr::forward_io::VertexOutput
 #import bevy_pbr::mesh_view_bindings::{view, globals}
-#import bevy_pbr::shadows::fetch_directional_shadow
+#import bevy_pbr::shadows::sample_directional_cascade
 @group(2) @binding(1) var cracks: texture_2d<f32>;
 @group(2) @binding(2) var crack_sampler: sampler;
 @group(2) @binding(0) var<uniform> outdoors: f32;
@@ -295,7 +295,9 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         var visibility=1.;
         let ndotl=max(0.,dot(shading_normal,sun));
         if ndotl>0. && view_z > -72. {
-            let shadow=fetch_directional_shadow(0u,in.world_position,bias_normal,view_z);
+            // scenery.rs uses one cascade ending at 72 m. The outer
+            // depth check already excludes pixels beyond that cascade.
+            let shadow=sample_directional_cascade(0u,0u,in.world_position,bias_normal);
             visibility=1.-0.86*(1.-shadow)*(1.-smoothstep(52.,72.,-view_z));
         }
         var ambient=road_ambient.rgb;

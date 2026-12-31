@@ -74,12 +74,12 @@ fn collect(
     let wait = samples.sleep / count as f32;
     samples.sleep = 0.;
     if profile.is_some() {
-        let timing = |name: &str| {
+        let timing = |name: &str, suffix: &str| {
             let mut passes = diag
                 .iter()
                 .filter(|d| {
                     let path = d.path().as_str();
-                    path.ends_with("elapsed_gpu") && path.contains(name)
+                    path.ends_with(suffix) && path.contains(name)
                 })
                 .filter_map(|d| d.average())
                 .peekable();
@@ -89,10 +89,18 @@ fn collect(
                 format!("{:.1}", passes.sum::<f64>())
             }
         };
+        let gpu = timing("main_opaque_pass_3d", "elapsed_gpu");
+        let (source, opaque, shadow) = if gpu == "--" {
+            (
+                "CPU",
+                timing("main_opaque_pass_3d", "elapsed_cpu"),
+                timing("shadow pass directional", "elapsed_cpu"),
+            )
+        } else {
+            ("GPU", gpu, timing("shadow pass directional", "elapsed_gpu"))
+        };
         report.0 = format!(
-            "ms  AVG {mean:.1}  P95 {p95:.1}  UPD {update:.1}  3D {}  SH {}",
-            timing("main_opaque_pass_3d"),
-            timing("shadow pass directional")
+            "ms  AVG {mean:.1}  P95 {p95:.1}  UPD {update:.1}  {source} 3D {opaque}  SH {shadow}"
         );
     } else {
         report.0 = format!("ms  FRAME {mean:.1}  P95 {p95:.1}  UPD {update:.1}  CAP {wait:.1}");
