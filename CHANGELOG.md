@@ -1,3 +1,9 @@
+## 0.1.22 • Android installation
+
+- Fresh APK signed with the same preview key using both v2 and v3. Android 10 or later with ARM64 support is required.
+- Install over your existing version to preserve downloaded cars and settings. Gameplay and rendering are unchanged from 0.1.21.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.21 • Dusk performance
 
 - Apply the same ACES Fitted curve directly in opaque shaders to avoid a full-screen floating-point intermediate and tone mapping pass.

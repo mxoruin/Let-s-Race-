@@ -20,8 +20,14 @@ with zipfile.ZipFile(sys.argv[1],"a") as apk:
     apk.write(sys.argv[2],"assets/asset-token")' "$unsigned" "$keydir/asset-token"
 fi
 zipalign -P 16 -f 4 "$unsigned" dist/aligned.apk
-apksigner sign --ks "$keydir/preview.jks" --ks-pass "file:$keydir/password" --out "$apk" dist/aligned.apk
-apksigner verify --verbose "$apk"
+# Request both signature blocks even when the app manifest targets API 29+.
+# The verifier range here does not change the manifest's minimum Android version.
+apksigner sign --min-sdk-version 24 --v1-signing-enabled false \
+    --v2-signing-enabled true --v3-signing-enabled true \
+    --ks "$keydir/preview.jks" --ks-pass "file:$keydir/password" --out "$apk" dist/aligned.apk
+apksigner verify --min-sdk-version 24 --verbose "$apk"
+apksigner verify "$apk"
+unzip -tq "$apk"
 zipalign -c -P 16 4 "$apk"
 test "$(stat -c%s "$apk")" -lt 100000000
 unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libgame_app.so
