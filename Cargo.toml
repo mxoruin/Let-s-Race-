@@ -7,3 +7,16 @@ opt-level = 1
 strip = "symbols"
 panic = "abort"
 codegen-units = 64
+
+# Optimize the frame loop and scene generation separately from the build-time dependencies.
+[profile.release.package.game_app]
+opt-level = 3
+codegen-units = 8
+
+[profile.release.package.game_core]
+opt-level = 3
+codegen-units = 4
+
+[profile.release.package.garage_model]
+opt-level = 3
+codegen-units = 4

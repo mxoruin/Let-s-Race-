@@ -59,3 +59,12 @@ For a connected preview build, store the asset API key as a single line in `$RAC
 - 2021 Lamborghini Countach LPI 800-4 by Lexyc16, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
 
 All three models are for non-commercial use. Their respective licenses apply to the in-game models, including mesh simplification and paint changes.
+
+## Frame profiling on Android
+
+Keep the device, display refresh rate, graphics preset, camera and car fixed between runs. Give the garage and race shaders time to warm up. For each change, compare the stationary start grid, a moving run past a cliff and a fence impact. Repeat after sustained play to check for thermal throttling.
+
+- Enable FPS Counter and pause after at least 30 driving frames. FRAME and P95 summarize the latest complete group of 30 engine intervals in milliseconds. UPDATE is elapsed time across the main app schedule after pacing, excluding render extraction, GPU completion and presentation. A 60 FPS frame has 16.67 ms available.
+- Run `python3 scripts/frame_times.py` during gameplay to measure presented frames on devices exposing SurfaceFlinger latency history. Compare multiple samples. The script reads up to 100 intervals.
+- For a separate diagnostic run, launch `adb shell am start -S -n io.letsrace.game/.RaceActivity --ez profile_render true`, start a race, then filter `adb logcat` for `RaceProfile`. Bevy reports pass timings on supported drivers. GPU timestamps require device support. Overlapping spans cannot be summed. Restart normally after profiling to avoid query overhead.
+- Use [Android GPU Inspector](https://developer.android.com/agi/frame-trace/frame-profiler) to inspect draw calls and [Android frame pacing guidance](https://developer.android.com/games/sdk/frame-pacing) when CPU and GPU timings are below budget but presentation is uneven.

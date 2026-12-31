@@ -110,7 +110,7 @@ pub fn loading(stage: i32) {
 pub fn tilt() -> f32 {
     activity_int("tiltValue") as f32 / 1000.
 }
-fn activity_int(name: &str) -> i32 {
+pub(super) fn activity_int(name: &str) -> i32 {
     let app = bevy::window::ANDROID_APP.get().unwrap();
     // Android owns this global reference and VM.
     let Ok(vm) = (unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }) else {

@@ -286,7 +286,7 @@ fn bounds(p: Piece, l: &Layout, k: f32) -> Rect {
             let end = r - [156., 88., 0.][i];
             block(end - 66., t + 56., 66., 12.)
         }
-        Footer => block(r - 160., l.bottom - 12., 160., 12.),
+        Footer => block(r - 300., l.bottom - 15., 300., 15.),
         Dialog => d,
         Question => block(d.min.x + 2.5 * u, d.min.y + 2. * u, d.width() - 5. * u, 28.),
         Warning => block(
@@ -404,6 +404,7 @@ pub(super) fn render(
     }
 }
 pub(super) fn details(
+    report: Res<crate::performance::Summary>,
     m: Res<Menu>,
     o: Res<settings::Options>,
     s: Res<Session>,
@@ -430,10 +431,12 @@ pub(super) fn details(
         let press = press(p, &m);
         match kind {
             Kind::Label => {
-                if p == Footer {
+                if p == Footer && !o.fps {
                     a *= 0.4;
                 }
                 let label = match p {
+                    Footer if o.fps && !report.0.is_empty() => report.0.as_str(),
+                    Footer => "L E T ' S    R A C E",
                     CarName if s.imported => crate::fleet::NAMES[s.model],
                     CarName => crate::scenery::cars::NAMES[s.model],
                     Question => {

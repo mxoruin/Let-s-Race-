@@ -1,3 +1,10 @@
+## 0.1.18 • Rendering and frame diagnostics
+
+- Separate vehicle, background and track shader variants. Draw the background after opaque geometry and remove redundant tree triangles. Prepare the next road and cliff section on a worker thread.
+- Preserve resolution, shadow settings, car geometry, wet roads, weather and cliff detail. Optimize native game code for runtime speed.
+- Enable FPS Counter and pause after 30 driving frames for frame times. Optional render diagnostics and an Android presentation timing script are documented in the README.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.17 • Race performance
 
 - Keep the selected frame rate when changing scenery quality. If Low previously set your rate to 30 FPS, select 60 FPS once in Graphics.

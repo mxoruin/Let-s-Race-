@@ -15,14 +15,36 @@ impl Plugin for Evening {
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+#[bind_group_data(Layer)]
 pub struct Surface {
+    pub layer: Layer,
     #[uniform(0)]
     pub outdoors: f32,
     #[texture(1)]
     #[sampler(2)]
     pub cracks: Handle<Image>,
 }
+#[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
+pub enum Layer {
+    Backdrop,
+    Vehicle,
+    Course,
+}
+impl From<&Surface> for Layer {
+    fn from(surface: &Surface) -> Self {
+        surface.layer
+    }
+}
 impl Material for Surface {
+    fn alpha_mode(&self) -> AlphaMode {
+        // Bevy draws the mask phase after opaque geometry in the same pass.
+        // No discard in the shader, so hidden clouds can fail early depth.
+        if self.layer == Layer::Backdrop {
+            AlphaMode::Mask(0.)
+        } else {
+            AlphaMode::Opaque
+        }
+    }
     fn fragment_shader() -> ShaderRef {
         SHADER.into()
     }
@@ -30,8 +52,16 @@ impl Material for Surface {
         _: &MaterialPipeline<Self>,
         descriptor: &mut RenderPipelineDescriptor,
         _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(fragment) = &mut descriptor.fragment {
+            let layer = match key.bind_group_data {
+                Layer::Backdrop => "BACKDROP",
+                Layer::Vehicle => "CAR_BODY",
+                Layer::Course => "COURSE_SURFACE",
+            };
+            fragment.shader_defs.push(layer.into());
+        }
         descriptor.primitive.cull_mode = None;
         Ok(())
     }

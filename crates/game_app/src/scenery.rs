@@ -1,6 +1,8 @@
 //! Shared vehicle, garage and streamed outdoor meshes.
 use super::*;
-use crate::weather::Surface;
+use crate::weather::{Layer, Surface};
+#[derive(Resource)]
+pub struct RoadMaterial(Handle<Surface>);
 use bevy::render::mesh::MeshAabb;
 use bevy::render::{
     mesh::Indices, render_asset::RenderAssetUsages, render_resource::PrimitiveTopology,
@@ -17,12 +19,15 @@ impl Batch {
     fn face(&mut self, p: [Vec3; 4], rgb: u32, light: f32) {
         let start = self.points.len() as u32;
         let c = Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8).to_linear();
-        for v in p {
+        for v in p.into_iter().take(if p[2] == p[3] { 3 } else { 4 }) {
             self.points.push(v.to_array());
             self.colors
                 .push([c.red * light, c.green * light, c.blue * light, 1.]);
         }
-        self.indices.extend([0, 1, 2, 0, 2, 3].map(|i| start + i));
+        self.indices.extend([start, start + 1, start + 2]);
+        if p[2] != p[3] {
+            self.indices.extend([start, start + 2, start + 3]);
+        }
     }
     fn block(&mut self, pos: [f32; 3], dims: [f32; 3], rgb: u32) {
         let c = Vec3::from_array(pos);
@@ -39,13 +44,18 @@ impl Batch {
         }
     }
     fn mesh(self) -> Mesh {
+        let indices = if self.points.len() <= 65536 {
+            Indices::U16(self.indices.into_iter().map(|i| i as u16).collect())
+        } else {
+            Indices::U32(self.indices)
+        };
         Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
         )
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
-        .with_inserted_indices(Indices::U32(self.indices))
+        .with_inserted_indices(indices)
     }
 }
 const INK: u32 = 0x111823;
@@ -57,6 +67,49 @@ pub mod cars;
 pub struct Track;
 #[derive(Component)]
 pub struct Chunk(i32, usize, u32);
+type Section = (Mesh, Option<Mesh>);
+fn section(index: i32, detail: usize, rails: &game_core::Rails) -> Section {
+    (
+        circuit(detail, index, rails).mesh(),
+        cliffs::side(index).map(|side| cliffs::mesh(index, side, detail)),
+    )
+}
+
+// Keep at most one future section. Only the main thread uploads meshes.
+// A changed rail revision, restart or preset change invalidates the snapshot.
+#[derive(Resource, Default)]
+pub struct Ahead {
+    key: Option<(i32, usize, u32)>,
+    task: Option<bevy::tasks::Task<Section>>,
+    ready: Option<Section>,
+}
+pub fn prefetch(s: Res<Session>, o: Res<settings::Options>, mut ahead: ResMut<Ahead>) {
+    if s.phase == Phase::Grid {
+        if ahead.key.is_some() {
+            *ahead = Ahead::default();
+        }
+        return;
+    }
+    if let Some(task) = ahead.task.as_mut() {
+        if let Some(section) = bevy::tasks::block_on(bevy::tasks::poll_once(task)) {
+            ahead.ready = Some(section);
+            ahead.task = None;
+        }
+    }
+    let index = (game_core::window(s.car.meters)[6] + 1) % game_core::CHUNKS;
+    let detail = o.detail;
+    let key = Some((index, detail, s.rails.revision[index as usize]));
+    if ahead.key != key {
+        let rails = s.rails.clone();
+        ahead.key = key;
+        ahead.ready = None;
+        ahead.task = Some(
+            bevy::tasks::AsyncComputeTaskPool::get()
+                .spawn(async move { section(index, detail, &rails) }),
+        );
+    }
+}
+
 pub fn refresh(
     chunks: Query<(Entity, &Chunk)>,
     mut backdrop: Single<&mut Transform, With<Track>>,
@@ -71,7 +124,9 @@ pub fn refresh(
     mut meshes: ResMut<Assets<Mesh>>,
     mut previous: Local<Option<(bool, usize)>>,
     mut surfaces: ResMut<Assets<Surface>>,
-    material: Single<&MeshMaterial3d<Surface>, With<Track>>,
+    mut ahead: ResMut<Ahead>,
+    road_material: Res<RoadMaterial>,
+    layers: Query<&MeshMaterial3d<Surface>, Or<(With<Track>, With<Vehicle>)>>,
 ) {
     let race = s.phase != Phase::Grid;
     if !s.preparing && *paint != (s.model, s.paint, s.car.dents, s.imported, race) {
@@ -152,29 +207,38 @@ pub fn refresh(
             if ready {
                 continue;
             }
-            let part = circuit(options.detail, index, &s.rails).mesh();
+            let key = Some((index, options.detail, s.rails.revision[index as usize]));
+            let cached = if ahead.key == key {
+                ahead.ready.take()
+            } else {
+                None
+            };
+            let (part, rock) = cached.unwrap_or_else(|| section(index, options.detail, &s.rails));
             let bounds = part.compute_aabb().unwrap();
             commands
                 .spawn((
                     Chunk(index, options.detail, s.rails.revision[index as usize]),
                     bounds,
                     Mesh3d(meshes.add(part)),
-                    MeshMaterial3d(material.0.clone()),
+                    MeshMaterial3d(road_material.0.clone()),
                 ))
                 .with_children(|parent| {
-                    if let Some(side) = cliffs::side(index) {
-                        let rock = cliffs::mesh(index, side, options.detail);
+                    if let Some(rock) = rock {
                         parent.spawn((
                             rock.compute_aabb().unwrap(),
                             Mesh3d(meshes.add(rock)),
-                            MeshMaterial3d(material.0.clone()),
+                            MeshMaterial3d(road_material.0.clone()),
                         ));
                     }
                 });
         }
     }
     if *previous != Some((grid, options.detail)) {
-        if let Some(surface) = surfaces.get_mut(&material.0) {
+        for layer in &layers {
+            let handle = &layer.0;
+            let Some(surface) = surfaces.get_mut(handle) else {
+                continue;
+            };
             surface.outdoors = if grid { 0. } else { 1. };
         }
         let scene = if grid { garage::build() } else { sky() }.mesh();
@@ -391,8 +455,19 @@ pub fn setup(
     mut images: ResMut<Assets<Image>>,
 ) {
     let paint = mats.add(Surface {
+        layer: Layer::Vehicle,
         outdoors: 0.,
         cracks: images.add(cliffs::normal_map()),
+    });
+    let base = mats.get(&paint).unwrap().clone();
+    commands.insert_resource(RoadMaterial(mats.add(Surface {
+        outdoors: 1.,
+        layer: Layer::Course,
+        ..base.clone()
+    })));
+    let backdrop = mats.add(Surface {
+        layer: Layer::Backdrop,
+        ..base
     });
     commands.insert_resource(bevy::pbr::DirectionalLightShadowMap { size: 768 });
     commands.spawn((
@@ -413,7 +488,7 @@ pub fn setup(
         Track,
         bevy::pbr::NotShadowCaster,
         Mesh3d::default(),
-        MeshMaterial3d(paint.clone()),
+        MeshMaterial3d(backdrop),
     ));
     commands.spawn((
         Vehicle,

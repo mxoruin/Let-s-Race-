@@ -32,6 +32,7 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
     let pos=in.world_position.xyz;
     let ray=pos-view.world_position;
     let dir=normalize(ray);
+#ifdef CAR_BODY
     // Vehicle paint and glazing use the face normal of the loft. Analytic
     // overhead strip lights avoid an environment map or reflection pass.
     let normal=normalize(cross(dpdx(pos),dpdy(pos)));
@@ -49,10 +50,15 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(tint+spec*light*select(1.,0.43,glass),1.);
     }
     if outdoors<0.5 {return vec4<f32>(in.color.rgb,1.);}
+#endif
+#ifdef BACKDROP
+    if outdoors<0.5 {return vec4<f32>(in.color.rgb,1.);}
+#endif
     let sun=normalize(vec3<f32>(0.072,0.118,-1.));
     let d=distance(dir,sun);
     let haze=mix(vec3<f32>(0.38,0.34,0.39),vec3<f32>(0.95,0.43,0.195),exp(-3.*d));
     var color=in.color.rgb*vec3<f32>(0.61,0.52,0.56);
+#ifdef BACKDROP
     if in.color.a<0.25 {
         let sky=mix(haze,vec3<f32>(0.065,0.088,0.18),smoothstep(0.,0.43,dir.y));
         let q=dir.xz/(max(dir.y,0.)+0.18)*vec2<f32>(2.,6.);
@@ -60,7 +66,11 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
         color=mix(sky,vec3<f32>(0.16,0.14,0.20),clouds*0.53);
         color+=vec3<f32>(1.,0.42,0.12)*(0.65*exp(-12.*d)+0.4*exp(-35.*d));
         color=mix(color,vec3<f32>(1.,0.94,0.63),1.-smoothstep(0.032,0.035,d));
-    }else{
+    }else
+#endif
+    {
+#ifdef COURSE_SURFACE
+#ifndef VERTEX_TANGENTS
         if in.color.a<0.75 {
             // Anchor wet areas in track space, with small ripples breaking up the glint.
             let p=pos.xz;
@@ -72,23 +82,23 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
             color=color*(0.78+0.36*grain)*(1.-wet*0.53)
                 +wet*sheen*(0.38+0.27*grain)*(1.-abs(dir.y));
         }
+#endif
+#endif
         var bias_normal=vec3<f32>(0.,1.,0.);
 #ifdef VERTEX_TANGENTS
         let n=normalize(in.world_normal);
-        let t=normalize(in.world_tangent.xyz);
-        let b=normalize(cross(n,t))*in.world_tangent.w;
+        var rock=n;
         if dot(ray,ray)<2116. {
-        let detail=textureSampleLevel(cracks,crack_sampler,in.uv,0.).xyz*2.-1.;
-        let strength=1.-smoothstep(12.,46.,length(ray));
-        let rock=normalize(n+strength*(t*detail.x+b*detail.y)/max(detail.z,0.2));
-        color*=0.68+0.38*rock.y+1.12*max(0.,dot(rock,sun));
-            bias_normal=n;
-        }else{
-            color*=0.68+0.38*n.y+1.12*max(0.,dot(n,sun));
-            bias_normal=n;
+            let t=normalize(in.world_tangent.xyz);
+            let b=normalize(cross(n,t))*in.world_tangent.w;
+            let detail=textureSampleLevel(cracks,crack_sampler,in.uv,0.).xyz*2.-1.;
+            let strength=1.-smoothstep(12.,46.,length(ray));
+            rock=normalize(n+strength*(t*detail.x+b*detail.y)/max(detail.z,0.2));
         }
+        color*=0.68+0.38*rock.y+1.12*max(0.,dot(rock,sun));
+        bias_normal=n;
 #endif
-        let view_z=(view.view_from_world*in.world_position).z;
+        let view_z=dot(vec3<f32>(view.view_from_world[0].z,view.view_from_world[1].z,view.view_from_world[2].z),pos)+view.view_from_world[3].z;
         if view_z > -72. {
             let visibility=fetch_directional_shadow(0u,in.world_position,bias_normal,view_z);
             color*=1.-0.51*(1.-visibility)*(1.-smoothstep(52.,72.,-view_z));

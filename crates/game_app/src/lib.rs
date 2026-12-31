@@ -2,6 +2,7 @@ mod audio;
 mod fleet;
 mod hud;
 mod pause;
+mod performance;
 mod scenery;
 mod settings;
 mod theme;
@@ -64,9 +65,17 @@ fn main() {
         .add_systems(FixedUpdate, simulate)
         .add_systems(PreUpdate, (settings::resize, settings::sync).chain())
         .init_resource::<fleet::Fleet>()
-        .add_systems(Update, (follow, (fleet::load, scenery::refresh).chain()))
+        .init_resource::<scenery::Ahead>()
+        .add_systems(
+            Update,
+            (
+                follow,
+                (fleet::load, scenery::refresh, scenery::prefetch).chain(),
+            ),
+        )
         .add_systems(First, settings::pace.before(bevy::time::TimeSystem))
         .add_systems(Last, audio::update);
+    app.add_plugins(performance::FrameReport);
     use bevy::render::{Render, RenderApp, RenderSet};
     app.sub_app_mut(RenderApp)
         .add_systems(Render, loading_complete.in_set(RenderSet::Cleanup));
@@ -140,13 +149,11 @@ fn follow(
     vehicle.translation = pivot;
     vehicle.rotation = rot;
     let racing = matches!(s.phase, Phase::Driving | Phase::Paused);
-    if let Projection::Perspective(lens) = &mut **lens {
-        lens.fov = if racing {
-            options.fov.to_radians()
-        } else {
-            std::f32::consts::FRAC_PI_4
-        };
-    }
+    let fov = if racing {
+        options.fov.to_radians()
+    } else {
+        std::f32::consts::FRAC_PI_4
+    } / (1. + nav.zoom);
     let (eye, target) = match s.phase {
         Phase::Grid => {
             let t = 0.69 + s.orbit;
@@ -177,8 +184,10 @@ fn follow(
         *blend = None;
         (eye, target)
     };
-    if let Projection::Perspective(lens) = &mut **lens {
-        lens.fov /= 1. + nav.zoom;
+    if matches!(&**lens,Projection::Perspective(p) if p.fov!=fov) {
+        if let Projection::Perspective(p) = &mut **lens {
+            p.fov = fov;
+        }
     }
     let pan = rot * Vec3::new(-nav.offset.x * 7., -nav.offset.y * 4., 0.);
     let mut camera_offset = rot * eye + pan;

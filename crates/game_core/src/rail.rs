@@ -2,6 +2,7 @@ use super::*;
 // One shared sample at each joint, including the last-to-first chunk seam.
 pub const FENCE: f32 = 10.;
 const SAMPLES: usize = CHUNKS as usize * 32;
+#[derive(Clone)]
 pub struct Rails {
     depths: Vec<[u8; 2]>,
     pub revision: [u32; CHUNKS as usize],
