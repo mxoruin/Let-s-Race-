@@ -1,3 +1,9 @@
+## 0.1.44 • Direct HDR output
+
+- Combine ACES and native HUD drawing on compatible RGBA8 sRGB surfaces. Keep full-size half-float scene rendering and the standard fallback.
+- Add a repeatable comparison. Frozen emulator frame time averaged 197.30 ms standard and 188.48 ms direct. Phone performance remains unverified.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.43 • Presentation timing
 
 - Restore the default frame queue depth. Graphics → Frame Rate → 60 Fast requests low-latency presentation with a 60 FPS limiter. Switch back to 60 FPS for FIFO if tearing appears.

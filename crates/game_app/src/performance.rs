@@ -212,6 +212,11 @@ fn collect(
     }
     let acq = samples.acquire / count as f32;
     let submit = samples.submit / count as f32;
+    let output = if crate::resolve::ACTIVE.load(Ordering::Relaxed) {
+        "DIR"
+    } else {
+        "STD"
+    };
     let mode = if options.fast { "FAST" } else { "FIFO" };
     let present = if samples.measured == 0 {
         "--".to_string()
@@ -223,7 +228,7 @@ fn collect(
     use std::fmt::Write;
     let _ = write!(
         report.0,
-        "\n{}Hz {mode} {}   WAIT {wait:.1}  ACQ {acq:.1}  REN {submit:.1}  PRES {present}",
+        "\n{}Hz {mode} {} {output} WAIT {wait:.1}  ACQ {acq:.1}  REN {submit:.1}  PRES {present}",
         pacing.hz, options.cap
     );
     samples.acquire = 0.;

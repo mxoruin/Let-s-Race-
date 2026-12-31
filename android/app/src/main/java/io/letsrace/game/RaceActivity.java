@@ -94,6 +94,7 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
     }
     public int surfaceSize(){ return surface; }
     public int captureTick(){return getIntent().getIntExtra("capture_frame",-1)+1;}
+    public int compareResolve(){return captureTick()>0 && getIntent().getBooleanExtra("compare_resolve",false)?1:0;}
     public int captureDrift(){return getIntent().getIntExtra("capture_drift",0);}
     public int captureReady(){return captureReady?1:0;}
     private volatile boolean captureReady;

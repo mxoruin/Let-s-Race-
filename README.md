@@ -92,6 +92,21 @@ Material order is brick, concrete, coated metal, asphalt, glass, paving and auto
 
 ### Native graphics comparisons
 
+The 0.1.44 Android 14 emulator run used Lavapipe software rendering at 1200×540 and tick 720 (500.3 m). Below are raw engine timings in ms, with 40 measured frames per block. Stock block 3 had a large tail spike. This sample cannot predict physical phone performance.
+
+| Block | Path | Mean | P95 |
+|---|---|---:|---:|
+| 0 | Standard | 198.63 | 219.10 |
+| 1 | Direct | 187.20 | 212.45 |
+| 2 | Direct | 188.16 | 210.34 |
+| 3 | Standard | 199.57 | 377.81 |
+| 4 | Standard | 193.69 | 215.43 |
+| 5 | Direct | 190.08 | 218.13 |
+
+Run `python3 scripts/capture.py --seconds 12 --compare-resolve --out dist/compare.png` on a connected Android target with the preview installed. This freezes the same deterministic world and camera for six blocks (stock, direct, direct, stock, stock, direct). Each block discards 12 frames then records 40 real engine intervals. The report lists each mean and nearest-rank p95 in milliseconds. This isolates output work on a static view. It excludes streaming and input changes during an actual drive. Keep GPU queries disabled during comparisons.
+
+DIR in the pause footer means the renderer samples the linear half-float scene once per pixel and draws ACES and native UI together into the RGBA8 sRGB output. STD uses Bevy's normal path on other formats, during pipeline warm-up or for a custom viewport. The direct path assumes the game's neutral grading, disabled dither and single full-screen camera. UI blending can differ by small rounding amounts because the final attachment is sRGB.
+
 Gameplay and captures use the same seeded city. A background task caches street and building instances during startup. Every 32 metres, the renderer collects nearby districts. It tests conservative bounds against the camera frustum and refreshes the reusable GPU buffer when membership changes. Each nonempty part type gets one indexed draw in the opaque pass before the sky. Filter Android logcat for CityDraw to see city submissions when districts change. Counts can include occluded or partly visible instances and exclude the rest of the scene.
 
 ```sh

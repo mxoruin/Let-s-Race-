@@ -5,7 +5,7 @@ use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 #[derive(Resource)]
 pub struct Capture {
     pub frame: Option<u32>,
-    settled: u8,
+    pub(crate) settled: u8,
 }
 pub fn install(app: &mut App) {
     let tick = settings::activity_int("captureTick");

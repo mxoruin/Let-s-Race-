@@ -14,7 +14,10 @@ parser.add_argument("--apk", type=Path, help="Install or update the preview befo
 parser.add_argument("--out", type=Path)
 parser.add_argument("--profile", action="store_true", help="Enable RaceProfile pass timings in Android logcat")
 parser.add_argument("--fast", action="store_true", help="Request 60 Fast without changing saved preferences")
+parser.add_argument("--compare-resolve", action="store_true", help="Compare stock and direct output on the same frozen scene")
 args = parser.parse_args()
+if args.compare_resolve and args.profile:
+    parser.error("Pass queries perturb the comparison. Run --profile separately.")
 if not 0 <= args.seconds <= 600:
     parser.error("seconds must be between 0 and 600")
 frame = round(args.seconds * 60)
@@ -48,6 +51,7 @@ wait_for(lambda: adb("shell","getprop","sys.boot_completed")=="1","Android boot 
 if args.apk:
     adb("install","--no-incremental","-r",str(args.apk),timeout=180)
 adb("shell","am","start","-S","-n",package+"/.RaceActivity",
+    "--ez","compare_resolve",str(args.compare_resolve).lower(),
     "--ez","capture_fast",str(args.fast).lower(),
     "--ez","profile_render",str(args.profile).lower(),
     "--ei","capture_frame",str(frame),"--ei","capture_drift",str(int(args.drift)))
@@ -63,6 +67,15 @@ def ready():
 
 
 print(wait_for(ready,"Capture timed out. Check installed build and asset downloads.",180))
+if args.compare_resolve:
+    def results():
+        time.sleep(3)
+        lines = adb("logcat","-d","--pid="+pid).splitlines()
+        rows = [line.split("LR_AB ")[1] for line in lines if "LR_AB " in line]
+        if any("unavailable" in row for row in rows):
+            raise SystemExit("Direct output unavailable. Check the surface format and logs.")
+        return rows if len(rows) >= 6 else None
+    print(*wait_for(results,"Comparison timed out",360),sep="\n",flush=True)
 previous = None
 
 
