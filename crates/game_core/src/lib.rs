@@ -1,5 +1,7 @@
 //! Pine Ridge. Positions are integrated once at two metre intervals.
 pub mod layout;
+mod rail;
+pub use rail::Rails;
 use std::{f32::consts::TAU, sync::OnceLock};
 pub const HZ: f64 = 60.;
 pub const CHUNKS: i32 = 66;
@@ -11,9 +13,39 @@ pub fn window(m: f32) -> [i32; 7] {
     std::array::from_fn(|i| (current + i as i32 - 2).rem_euclid(CHUNKS))
 }
 // Three rotationally symmetric sectors close the loop without stretching the last segment.
-fn heading(m: f32) -> f32 {
-    let a = m * TAU / LENGTH;
-    -a + 0.52 * (3. * a).sin() + 0.26 * (6. * a).sin() + 0.1 * (12. * a).sin()
+pub fn heading(m: f32) -> f32 {
+    // Arc length and heading in degrees. Ease curvature into the straights.
+    const KEYS: &[(f32, f32)] = &[
+        (0., 0.),
+        (95., 0.),
+        (240., -50.),
+        (410., 27.),
+        (520., 27.),
+        (715., -57.),
+        (860., -57.),
+        (1030., 4.),
+        (1140., 4.),
+        (1300., -131.),
+        (1390., -131.),
+        (1550., -50.),
+        (1660., -50.),
+        (1790., -100.),
+        (1940., -20.),
+        (2040., -20.),
+        (2230., -115.),
+        (2340., -115.),
+        (2500., -56.),
+        (2690., -120.),
+        (2816., -120.),
+    ];
+    let length = LENGTH / 3.;
+    let sector = (m / length).floor();
+    let d = (m - sector * length).clamp(0., length);
+    let i = KEYS.partition_point(|p| p.0 < d).max(1);
+    let (start, a) = KEYS[i - 1];
+    let (end, b) = KEYS[i];
+    let t = (d - start) / (end - start);
+    (a + (b - a) * t * t * (3. - 2. * t)).to_radians() - sector * TAU / 3.
 }
 pub fn course(m: f32, lane: f32) -> (f32, f32, f32) {
     static PATH: OnceLock<Vec<(f32, f32)>> = OnceLock::new();
@@ -58,6 +90,10 @@ pub struct Car {
     pub meters: f32,
     pub seconds: f32,
     pub lateral: f32,
+    pub angle: f32,
+    pub hit: f32,
+    pub rebound: f32,
+    pub dents: [f32; 4],
     pub gear: i8,
     pub rpm: f32,
 }
@@ -77,6 +113,9 @@ impl Car {
         self.advance(input, LENGTH);
     }
     pub fn advance(&mut self, input: Drive, finish: f32) {
+        self.drive(input, finish, None);
+    }
+    pub fn drive(&mut self, input: Drive, finish: f32, rails: Option<&mut Rails>) {
         if self.meters >= finish {
             return;
         }
@@ -151,20 +190,7 @@ impl Car {
             850. + 6550. * (kph / limit).min(1.)
         };
         self.rpm += (target - self.rpm) * 0.18;
-        let d = self.meters.rem_euclid(LENGTH);
-        let curvature = (heading(d - 2.) - heading(d + 2.)) / 4.;
-        let drift = self.speed * self.speed * curvature * 0.13;
-        self.lateral += (input.steer * (if input.handbrake { 12. } else { 8. })
-            - drift * (1. - input.assist)
-            - self.lateral)
-            * dt
-            * 7.;
-        self.lane += self.lateral * dt * self.speed.abs().min(1.);
-        if self.lane.abs() > 5.5 {
-            self.speed *= 0.997;
-            self.lane = self.lane.clamp(-5.5, 5.5);
-        }
-        self.meters += self.speed * dt;
+        self.travel(input, dt, rails);
         self.seconds += dt;
     }
 }
@@ -186,6 +212,8 @@ mod tests {
         assert!(car.speed < 0.);
         let mut car = Car::default();
         for _ in 0..900 {
+            // Straight test stand isolates automatic shifting from corner collisions.
+            car.meters = 0.;
             car.advance(
                 Drive {
                     gas: true,
@@ -227,14 +255,24 @@ mod tests {
         for throttle in [1., 1.25] {
             let mut c = Car::default();
             for _ in 0..18000 {
+                // Test-only driver aims at a point ahead. No such input is generated in game.
+                let aim = heading(c.meters + 10.) - heading(c.meters);
+                let steer = ((c.angle - aim - c.lane * 0.02) * 4.5).clamp(-1., 1.);
+                let sharp = (heading(c.meters + 60.) - heading(c.meters)).abs() > 0.86;
                 c.tick(Drive {
-                    gas: true,
+                    steer,
+                    gas: !sharp || c.speed < 37.,
+                    brake: sharp && c.speed > 40.,
                     assist: 0.35,
                     throttle,
                     ..Default::default()
                 });
             }
-            println!("throttle {throttle}: {} s", c.seconds);
+            println!(
+                "throttle {throttle}: {} s, {}m, dents {:?}",
+                c.seconds, c.meters, c.dents
+            );
+            assert_eq!(c.dents, [0.; 4]);
             assert!(c.meters >= LENGTH && (120.0..300.).contains(&c.seconds));
         }
     }
@@ -259,16 +297,102 @@ mod tests {
         assert_eq!(course(0., 0.), course(LENGTH, 0.));
     }
     #[test]
-    fn wall_and_finish() {
+    fn unsteered_car_hits_first_bend() {
         let mut c = Car::default();
-        for _ in 0..36000 {
+        for _ in 0..600 {
             c.tick(Drive {
                 gas: true,
-                steer: -1.,
+                assist: 1.,
                 ..Default::default()
             });
-            assert!(c.lane.abs() <= 5.5);
+            if c.hit > 0. {
+                break;
+            }
         }
+        assert!(c.hit > 0. && c.lane < -7. && c.meters < 240.);
+    }
+    #[test]
+    fn steering_is_independent() {
+        let mut c = Car {
+            meters: 125.,
+            speed: 30.,
+            gear: 3,
+            ..Default::default()
+        };
+        let initial = heading(c.meters);
+        for _ in 0..40 {
+            c.tick(Drive {
+                assist: 1.,
+                ..Default::default()
+            });
+            assert!((heading(c.meters) + c.angle - initial).abs() < 0.0001);
+        }
+        assert!(c.lane.abs() > 0.5);
+    }
+    #[test]
+    fn fence_collision() {
+        for side in [-1., 1.] {
+            for reverse in [false, true] {
+                let mut rails = Rails::default();
+                let mut c = Car {
+                    lane: side * 7.9,
+                    speed: if reverse { -9. } else { 42. },
+                    angle: side * if reverse { 0.6 } else { -0.6 },
+                    gear: if reverse { -1 } else { 5 },
+                    ..Default::default()
+                };
+                let start = c.speed.abs();
+                for _ in 0..16 {
+                    c.drive(
+                        Drive {
+                            manual: true,
+                            ..Default::default()
+                        },
+                        LENGTH,
+                        Some(&mut rails),
+                    );
+                    if c.hit > 0. {
+                        break;
+                    }
+                }
+                assert!(c.hit > 0. && c.speed.abs() < start);
+                assert!(c.dents.iter().any(|d| *d > 0.));
+                assert!(rails.depth(0, side) > 0.);
+                assert_eq!(rails.depth(0, -side), 0.);
+                assert_eq!(rails.depth(0, side), rails.depth(CHUNKS * 32, side));
+                assert!(rails.revision[0] > 0 && rails.revision[CHUNKS as usize - 1] > 0);
+                rails.reset();
+                assert_eq!(rails.depth(0, side), 0.);
+            }
+        }
+    }
+    #[test]
+    fn containment_and_finish() {
+        let mut rails = Rails::default();
+        for steer in [-1., 1.] {
+            let mut c = Car::default();
+            let mut max_lane = 0f32;
+            for _ in 0..36000 {
+                c.drive(
+                    Drive {
+                        gas: true,
+                        steer,
+                        ..Default::default()
+                    },
+                    LENGTH,
+                    Some(&mut rails),
+                );
+                max_lane = max_lane.max(c.lane.abs());
+                assert!(c.lane.abs() < 10.);
+            }
+            assert!(max_lane > 7.);
+        }
+        let mut c = Car {
+            meters: LENGTH - 0.1,
+            speed: 20.,
+            ..Default::default()
+        };
+        c.tick(Drive::default());
         assert!(c.meters >= LENGTH);
         let t = c.seconds;
         c.tick(Drive::default());

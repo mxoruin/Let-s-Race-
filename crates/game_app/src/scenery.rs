@@ -169,7 +169,7 @@ fn coupe(paint: usize) -> Batch {
 #[derive(Component)]
 pub struct Track;
 #[derive(Component)]
-pub struct Chunk(i32, usize);
+pub struct Chunk(i32, usize, u32);
 pub fn refresh(
     chunks: Query<(Entity, &Chunk)>,
     mut backdrop: Single<&mut Transform, With<Track>>,
@@ -178,22 +178,41 @@ pub fn refresh(
     options: Res<settings::Options>,
     s: Res<Session>,
     mut car: Single<&mut Mesh3d, (With<Vehicle>, Without<Track>)>,
-    mut paint: Local<usize>,
+    mut paint: Local<(usize, [f32; 4])>,
     mut mesh: Single<&mut Mesh3d, With<Track>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut previous: Local<Option<(bool, usize)>>,
     mut surfaces: ResMut<Assets<Surface>>,
     material: Single<&MeshMaterial3d<Surface>, With<Track>>,
 ) {
-    if *paint != s.paint {
-        car.0 = meshes.add(coupe(s.paint).mesh());
-        *paint = s.paint;
+    if *paint != (s.paint, s.car.dents) {
+        let mut body = coupe(s.paint);
+        for ([x, y, z], color) in body.points.iter_mut().zip(body.colors.iter_mut()) {
+            if *y < 0.08 || y.abs() > 1.12 {
+                continue;
+            }
+            let end = if *z < 0. { 0 } else { 2 };
+            let damage = s.car.dents[end + (*x > 0.) as usize];
+            if damage == 0. {
+                continue;
+            }
+            // Displace shared corner vertices together, crease the bumper and scuff its finish.
+            let crush = damage * (x.abs() * 1.25).min(1.) * ((z.abs() - 0.7) / 1.55).clamp(0., 1.);
+            *z -= z.signum() * crush * 0.68;
+            *x -= x.signum() * crush * (0.62 + 0.2 * (*y * 23.).sin());
+            *y += crush * 0.12 * (*y * 19.).cos();
+            for c in &mut color[..3] {
+                *c = *c * (1. - crush) + crush * 0.25;
+            }
+        }
+        car.0 = meshes.add(body.mesh());
+        *paint = (s.paint, s.car.dents);
     }
     let grid = s.phase == Phase::Grid;
     let wanted = game_core::window(s.car.meters);
     let mut loaded = [false; 7];
-    for (entity, Chunk(index, detail)) in &chunks {
-        if !grid && *detail == options.detail {
+    for (entity, Chunk(index, detail, revision)) in &chunks {
+        if !grid && *detail == options.detail && *revision == s.rails.revision[*index as usize] {
             if let Some(slot) = wanted.iter().position(|v| v == index) {
                 loaded[slot] = true;
                 continue;
@@ -210,10 +229,10 @@ pub fn refresh(
             if ready {
                 continue;
             }
-            let part = circuit(options.detail, index).mesh();
+            let part = circuit(options.detail, index, &s.rails).mesh();
             let bounds = part.compute_aabb().unwrap();
             commands.spawn((
-                Chunk(index, options.detail),
+                Chunk(index, options.detail, s.rails.revision[index as usize]),
                 bounds,
                 Mesh3d(meshes.add(part)),
                 MeshMaterial3d(material.0.clone()),
@@ -245,10 +264,21 @@ fn sky() -> Batch {
     b.block([0., -0.6, 0.], [900., 1., 900.], 0x688644);
     b
 }
-fn circuit(detail: usize, index: i32) -> Batch {
+fn circuit(detail: usize, index: i32, rails: &game_core::Rails) -> Batch {
     let mut b = Batch::default();
+    let sector = index / (game_core::CHUNKS / 3);
+    let canopy = match sector {
+        1 => [0x5e3428, 0x96421f, 0xcb702e],
+        2 => [0x183339, 0x2d5150, 0x4c7161],
+        _ => [0x254828, 0x385c30, 0x50703c],
+    };
     for i in index * 32..(index + 1) * 32 {
         let p = |j: i32, w: f32, h: f32| {
+            let w = if w.abs() == 10. {
+                w + w.signum() * rails.depth(j, w.signum())
+            } else {
+                w
+            };
             let (x, z, _) = course(j as f32 * 4., w);
             Vec3::new(x, h, z)
         };
@@ -289,8 +319,71 @@ fn circuit(detail: usize, index: i32) -> Batch {
         }
         for side in [-1., 1.] {
             if i % 2 == 0 {
-                let post = p(i, side * 9.98, 0.6);
+                let post = p(i, side * 10., 0.6);
                 b.block(post.to_array(), [0.15, 1.25, 0.15], 0x3c4653);
+            }
+            let m = i as f32 * 4.;
+            let turn = game_core::heading(m + 52.) - game_core::heading(m);
+            // Countdown to the hairpin with three, two and one white bars.
+            let local = m - sector as f32 * (LENGTH / 3.);
+            let remaining = (1140. - local) as i32;
+            if matches!(remaining, 40 | 80 | 120) {
+                let base = p(i, side * 10., 2.);
+                let rot = Quat::from_rotation_y(game_core::heading(m));
+                let at = |x, y, z| base + rot * Vec3::new(x, y, z);
+                b.face(
+                    [
+                        at(-0.65, -0.7, 0.),
+                        at(0.65, -0.7, 0.),
+                        at(0.65, 0.7, 0.),
+                        at(-0.65, 0.7, 0.),
+                    ],
+                    RED,
+                    1.2,
+                );
+                for n in 0..remaining / 40 {
+                    let y = 0.36 - n as f32 * 0.42;
+                    b.face(
+                        [
+                            at(-0.48, y, 0.03),
+                            at(0.48, y, 0.03),
+                            at(0.48, y + 0.19, 0.03),
+                            at(-0.48, y + 0.19, 0.03),
+                        ],
+                        WHITE,
+                        1.6,
+                    );
+                }
+            }
+            if i % 5 == 0 && turn * side > 0.34 {
+                // Black and amber direction boards on the outside of tight bends.
+                let origin = p(i, side * 10., 2.);
+                let rot = Quat::from_rotation_y(game_core::heading(m) - side * 0.38);
+                let point = |x: f32, y: f32, z: f32| origin + rot * Vec3::new(x * side, y, z);
+                b.face(
+                    [
+                        point(-1., -0.65, 0.),
+                        point(1., -0.65, 0.),
+                        point(1., 0.65, 0.),
+                        point(-1., 0.65, 0.),
+                    ],
+                    INK,
+                    1.,
+                );
+                for x in [-0.85, 0.] {
+                    for y in [-0.55, 0.55] {
+                        b.face(
+                            [
+                                point(x, 0., 0.035),
+                                point(x + 0.36, 0., 0.035),
+                                point(x + 0.82, y, 0.035),
+                                point(x + 0.46, y, 0.035),
+                            ],
+                            0xffb521,
+                            1.8,
+                        );
+                    }
+                }
             }
             for row in 0..=detail {
                 if row == 0 && detail == 0 && i % 2 != 0 {
@@ -299,7 +392,11 @@ fn circuit(detail: usize, index: i32) -> Batch {
                 let seed = (i * 41 + row as i32 * 83) % 107;
                 let d = 13. + row as f32 * 7. + (seed % 5) as f32;
                 let base = p(i, d * side, (d - 10.) * 0.19);
-                let height = 5. + (seed % 11) as f32;
+                let height = if sector == 1 {
+                    4. + (seed % 6) as f32
+                } else {
+                    5. + (seed % 11) as f32
+                };
                 b.block(
                     (base + Vec3::Y * 1.6).to_array(),
                     [0.31, 3.8, 0.31],
@@ -316,7 +413,7 @@ fn circuit(detail: usize, index: i32) -> Batch {
                     for j in 0..6 {
                         b.face(
                             [point(j), point(j + 1), top, top],
-                            [0x254828, 0x385c30, 0x50703c][k],
+                            canopy[k],
                             0.55 + 0.42 * (j as f32 + seed as f32).sin() + row as f32 * 0.12,
                         );
                     }
@@ -337,9 +434,9 @@ fn circuit(detail: usize, index: i32) -> Batch {
         }
     }
     for s in [-1., 1.] {
-        b.block([s * 8., 3.8, -4.], [0.55, 7.6, 0.55], INK);
+        b.block([s * 10.65, 3.8, -4.], [0.55, 7.6, 0.55], INK);
     }
-    b.block([0., 7.6, -4.], [17., 1.2, 0.66], INK);
+    b.block([0., 7.6, -4.], [22., 1.2, 0.66], INK);
     for i in -4..=4 {
         b.block(
             [i as f32 * 1.7, 7.6, -3.65],

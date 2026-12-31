@@ -23,6 +23,7 @@ enum Phase {
 #[derive(Resource, Default)]
 struct Session {
     car: Car,
+    rails: game_core::Rails,
     controls: Drive,
     phase: Phase,
     laps: usize,
@@ -109,7 +110,8 @@ fn simulate(mut session: ResMut<Session>, t: Res<transitions::Transition>) {
     }
     let input = session.controls;
     let distance = session.laps as f32 * LENGTH;
-    session.car.advance(input, distance);
+    let Session { car, rails, .. } = &mut *session;
+    car.drive(input, distance, Some(rails));
 }
 
 fn follow(
@@ -124,9 +126,9 @@ fn follow(
 ) {
     let (x, z, yaw) = course(s.car.meters, s.car.lane);
     let pivot = Vec3::new(x, 0., z);
-    let rot = Quat::from_rotation_y(yaw);
+    let rot = Quat::from_rotation_y(yaw + s.car.angle);
     vehicle.translation = pivot;
-    vehicle.rotation = rot * Quat::from_rotation_y(-s.car.lateral * 0.018);
+    vehicle.rotation = rot;
     let racing = matches!(s.phase, Phase::Driving | Phase::Paused);
     if let Projection::Perspective(lens) = &mut **lens {
         lens.fov = if racing {
@@ -169,6 +171,13 @@ fn follow(
         lens.fov /= 1. + nav.zoom;
     }
     let pan = rot * Vec3::new(-nav.offset.x * 7., -nav.offset.y * 4., 0.);
-    **cam = Transform::from_translation(pivot + rot * eye + pan)
+    let mut camera_offset = rot * eye + pan;
+    // Keep the chase camera on the track side of the guardrail.
+    let right = Quat::from_rotation_y(yaw) * Vec3::X;
+    let lane = s.car.lane + camera_offset.dot(right);
+    if eye.z > 2. && s.phase != Phase::Grid {
+        camera_offset += right * (lane.clamp(-9.4, 9.4) - lane);
+    }
+    **cam = Transform::from_translation(pivot + camera_offset)
         .looking_at(pivot + rot * target + pan, Vec3::Y);
 }

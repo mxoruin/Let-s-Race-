@@ -1,3 +1,10 @@
+## 0.1.13 • Pine Ridge turns and impacts
+
+- Steer through S-bends and 135° hairpins. Amber chevrons mark corners and red boards count down braking distances. Three forest sectors share the 8.448 km circuit.
+- The car holds its world heading without steering. Steering assist reduces input sensitivity at speed. Use the brake to reverse out of a head-on impact in automatic mode.
+- Drive beyond the kerb to the steel rails. Impacts slow the vehicle, dent the body and bend connected fence segments without breaking them. Damage persists across streamed chunks and laps until restart or garage.
+- Includes the Victory animation and Settings flicker fix from 0.1.12.
+
 ## 0.1.12 • Victory
 
 - Finish the final lap to reveal the native Victory reels, gold impact sweep and finish sound. Tap to continue to the timer, retry and garage actions.

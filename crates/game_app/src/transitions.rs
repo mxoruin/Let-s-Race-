@@ -116,6 +116,7 @@ fn step(
         t.elapsed = 0.;
         if target == Phase::Grid || target == Phase::Driving && t.effect != Effect::Resume {
             s.car = default();
+            s.rails.reset();
             s.laps = o.laps;
             s.camera = o.camera as usize;
             if target == Phase::Driving {

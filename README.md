@@ -4,7 +4,7 @@ Offline Android circuit racer. Swipe in the garage to inspect the Vanta GT, choo
 
 ## Play the preview
 
-Install the signed APK from [Releases](https://github.com/pihupihunehu-droid/Let-s-Race-/releases) on Android 10+ with ARM64 and Vulkan support. Gameplay defaults to one solo lap of the 8.448 km Pine Ridge course. Extra laps extend the session. Tap **Start** and hold the taller pedal. The prototype follows the circuit automatically. Counter the outward slide with the wheel, arrows or tilt. Riding the wall costs speed.
+Install the signed APK from [Releases](https://github.com/pihupihunehu-droid/Let-s-Race-/releases) on Android 10+ with ARM64 and Vulkan support. Gameplay defaults to one solo lap of the 8.448 km Pine Ridge course. Extra laps extend the session. Tap **Start** and hold the taller pedal. Use the wheel, arrows or tilt to steer through the bends. The vehicle holds its heading when you release steering. Red boards count down 120, 80 and 40 metres before each hairpin. Hitting a guardrail dents the car and bends the rail. Restarting or returning to the garage clears damage.
 
 Automatic transmission reverses when you hold the brake at rest. In manual mode use **+** from neutral for first gear, or **−** at rest for reverse. Accelerate with the tall pedal in either direction. The camera button cycles chase, hood and bumper. The other upper button applies the handbrake. Pause before changing settings. Gameplay changes apply to the next start.
 
@@ -13,7 +13,7 @@ Controls offers Classic, Mirrored and Compact layouts, plus size, opacity, horiz
 ## Project map
 
 - `android/app/src/main/res/values/colors.xml` defines the UI palette. Gradle exposes it to Android and the Rust build script generates Bevy constants from the same file.
-- `transitions.rs` controls the page switch under cover, input lock, fade, speed warp, settings slide and camera push. Android applies the settings blur on API 31 and above.
+- `transitions.rs` controls the page switch under cover, input lock, fade, speed warp and camera push. Android owns the settings animation and applies blur on API 31 and above.
 - The course streams seven 128 m chunks around the player, with overlap across the lap boundary. The minimap samples the same centerline as the road.
 
 - `crates/game_core` models the course in meters, the car's speed and lateral motion, boundary drag and lap clock. It has no graphics dependencies.
