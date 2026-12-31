@@ -1,4 +1,5 @@
 package io.letsrace.game;
+import static io.letsrace.game.BuildConfig.*;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
@@ -13,7 +14,6 @@ import java.util.Collections;
 
 /** The native window draws this before Bevy can present a frame. */
 final class LoadingView extends View {
-    private static final int BG=0xff0d0d0f, GOLD=0xffdacf9f, WHITE=0xfff2f2ef;
     private static final String TITLE="LET'SRACE", CREDIT="PRESENTS BY HIOTAKU";
     private static final String[] NUMBERS={"0","1","2","3","4","5","6","7","8","9"," "};
     private final String[] messages={
@@ -56,7 +56,7 @@ final class LoadingView extends View {
             for(int j=0;j<n;j++)
                 letters[i][j]=Character.toString((char)('A'+(TITLE.charAt(i)-'A'-n+1+j+26)%26));
         }
-        setBackgroundColor(BG);
+        setBackgroundColor(LOADING_BACKGROUND);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         setContentDescription("Let's Race. Loading");
     }
@@ -82,13 +82,13 @@ final class LoadingView extends View {
         barHeight=Math.max(1,.0018f*w);
         row=Math.max(12*getResources().getDisplayMetrics().density,.015f*w);
         Shader.TileMode clamp=Shader.TileMode.CLAMP;
-        mask=new LinearGradient(0,-cell/2,0,cell/2,new int[]{BG,0,0,BG},
+        mask=new LinearGradient(0,-cell/2,0,cell/2,new int[]{LOADING_BACKGROUND,0,0,LOADING_BACKGROUND},
             new float[]{0,.14f,.86f,1},clamp);
-        divider=new LinearGradient(0,0,1,0,0x70dacf9f,0x00dacf9f,clamp);
-        glow=new RadialGradient(0,0,1,new int[]{0x99ffffff,0x30dacf9f,0x00dacf9f},
+        divider=new LinearGradient(0,0,1,0,(GOLD & 0xffffff | 0x70000000),(GOLD & 0xffffff | 0x00000000),clamp);
+        glow=new RadialGradient(0,0,1,new int[]{0x99ffffff,(GOLD & 0xffffff | 0x30000000),(GOLD & 0xffffff | 0x00000000)},
             new float[]{0,.2f,1},clamp);
         glint=new LinearGradient(-.075f*w,0,.075f*w,0,
-            new int[]{0,0x50dacf9f,WHITE,0x50dacf9f,0},null,clamp);
+            new int[]{0,(GOLD & 0xffffff | 0x50000000),WHITE,(GOLD & 0xffffff | 0x50000000),0},null,clamp);
         sheen=new LinearGradient(-.1f*w,0,.1f*w,0,new int[]{0,0x77ffffff,0},null,clamp);
     }
     private static float fraction(float value){return Math.max(0,Math.min(1,value));}
@@ -138,7 +138,7 @@ final class LoadingView extends View {
         float show=ease((t-2300)/650f);
         if(show<=0)return;
         float y=cy+cell/2+gap+micro*.5f;
-        font(micro,.30f,Paint.Align.CENTER);color(0xffaaaaaa,.65f*show);
+        font(micro,.30f,Paint.Align.CENTER);color(CAPTION,.65f*show);
         c.drawText(CREDIT,w/2,baseline(y)+micro*.5f*(1-show),ink);
         float inner=ink.measureText(CREDIT)/2+Math.min(.012f*w,.025f*h);
         float line=ease((t-2500)/550f);
@@ -153,10 +153,10 @@ final class LoadingView extends View {
     private void roll(Canvas c,String from,String to,float x,float y,float p,float alpha){
         float k=ease(p);
         if(k<1){
-            color(0xff929292,alpha*(1-k));
+            color(STATUS,alpha*(1-k));
             c.drawText(from,x,baseline(y)-row*k,ink);
         }
-        color(0xff929292,alpha*k);
+        color(STATUS,alpha*k);
         c.drawText(to,x,baseline(y)+row*.9f*(1-k),ink);
     }
     private void status(Canvas c,long now,long t){
@@ -183,7 +183,7 @@ final class LoadingView extends View {
         c.save();c.clipRect(0,y-row/2,w,y+row/2);
         font(size,.06f,Paint.Align.LEFT);
         roll(c,outgoing,message,Math.max(w*.023f,left),y,(now-messageAt)/450f,opacity);
-        ink.setTextAlign(Paint.Align.RIGHT);color(0xff929292,opacity);
+        ink.setTextAlign(Paint.Align.RIGHT);color(STATUS,opacity);
         c.drawText("%",w-margin,baseline(y),ink);
         float pitch=Math.max(size*.75f,w*.0058f);
         for(int i=0;i<3;i++){
@@ -208,7 +208,7 @@ final class LoadingView extends View {
             }
         }
         font(Math.max(6*getResources().getDisplayMetrics().density,.0048f*w),.03f,Paint.Align.RIGHT);
-        color(0xffaaaaaa,.4f*(reduce?1:fraction((t-800)/800f)));
+        color(CAPTION,.4f*(reduce?1:fraction((t-800)/800f)));
         c.drawText(version,w-margin,baseline(.955f*h-bottom/2),ink);
     }
     @Override protected void onDraw(Canvas c){

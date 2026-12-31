@@ -1,24 +1,43 @@
-//! Deterministic, renderer-independent handling for the test oval.
+//! Pine Ridge. Positions are integrated once at two metre intervals.
 pub mod layout;
-use std::f32::consts::PI;
-pub const RADIUS: f32 = 44.;
-pub const STRAIGHT: f32 = 108.;
-pub const LENGTH: f32 = 2. * (STRAIGHT + PI * RADIUS);
+use std::{f32::consts::TAU, sync::OnceLock};
 pub const HZ: f64 = 60.;
-
-// World X, Z and yaw. Negative Z is forward.
-pub fn course(distance: f32, lane: f32) -> (f32, f32, f32) {
-    let d = distance.rem_euclid(LENGTH);
-    let half = LENGTH / 2.;
-    let s = d % half;
-    let a = ((s - STRAIGHT) / RADIUS).max(0.);
-    let x = RADIUS - (RADIUS - lane) * a.cos();
-    let z = -s.min(STRAIGHT) - (RADIUS - lane) * a.sin();
-    if d < half {
-        (x, z, -a)
-    } else {
-        (2. * RADIUS - x, -STRAIGHT - z, -PI - a)
-    }
+pub const CHUNKS: i32 = 66;
+pub const CHUNK: f32 = 128.;
+pub const LENGTH: f32 = CHUNKS as f32 * CHUNK;
+const N: usize = LENGTH as usize / 2;
+pub fn window(m: f32) -> [i32; 7] {
+    let current = (m / CHUNK).floor() as i32;
+    std::array::from_fn(|i| (current + i as i32 - 2).rem_euclid(CHUNKS))
+}
+// Three rotationally symmetric sectors close the loop without stretching the last segment.
+fn heading(m: f32) -> f32 {
+    let a = m * TAU / LENGTH;
+    -a + 0.52 * (3. * a).sin() + 0.26 * (6. * a).sin() + 0.1 * (12. * a).sin()
+}
+pub fn course(m: f32, lane: f32) -> (f32, f32, f32) {
+    static PATH: OnceLock<Vec<(f32, f32)>> = OnceLock::new();
+    let path = PATH.get_or_init(|| {
+        let mut points = vec![(0., 0.)];
+        for i in 0..N - 1 {
+            let (x, z) = points[i];
+            let (sin, cos) = heading(i as f32 * 2. + 1.).sin_cos();
+            points.push((x - 2. * sin, z - 2. * cos));
+        }
+        points.push((0., 0.));
+        points
+    });
+    let d = m.rem_euclid(LENGTH) * 0.5;
+    let i = (d as usize).min(N - 1);
+    let t = d - i as f32;
+    let (x, z) = path[i];
+    let (u, v) = path[i + 1];
+    let yaw = heading(d * 2.);
+    (
+        x + t * (u - x) + lane * yaw.cos(),
+        z + t * (v - z) - lane * yaw.sin(),
+        yaw,
+    )
 }
 
 #[derive(Default, Clone, Copy)]
@@ -132,12 +151,9 @@ impl Car {
             850. + 6550. * (kph / limit).min(1.)
         };
         self.rpm += (target - self.rpm) * 0.18;
-        let bend = self.meters.rem_euclid(LENGTH / 2.) >= STRAIGHT;
-        let drift = if bend {
-            self.speed * self.speed * 0.003
-        } else {
-            0.
-        };
+        let d = self.meters.rem_euclid(LENGTH);
+        let curvature = (heading(d - 2.) - heading(d + 2.)) / 4.;
+        let drift = self.speed * self.speed * curvature * 0.13;
         self.lateral += (input.steer * (if input.handbrake { 12. } else { 8. })
             - drift * (1. - input.assist)
             - self.lateral)
@@ -145,7 +161,7 @@ impl Car {
             * 7.;
         self.lane += self.lateral * dt * self.speed.abs().min(1.);
         if self.lane.abs() > 5.5 {
-            self.speed *= 0.987;
+            self.speed *= 0.997;
             self.lane = self.lane.clamp(-5.5, 5.5);
         }
         self.meters += self.speed * dt;
@@ -207,6 +223,32 @@ mod tests {
         assert!(car.meters > LENGTH);
     }
     #[test]
+    fn solo_run() {
+        for throttle in [1., 1.25] {
+            let mut c = Car::default();
+            for _ in 0..18000 {
+                c.tick(Drive {
+                    gas: true,
+                    assist: 0.35,
+                    throttle,
+                    ..Default::default()
+                });
+            }
+            println!("throttle {throttle}: {} s", c.seconds);
+            assert!(c.meters >= LENGTH && (120.0..300.).contains(&c.seconds));
+        }
+    }
+    #[test]
+    fn streaming() {
+        for i in -CHUNKS..CHUNKS {
+            let a = window(i as f32 * CHUNK);
+            let b = window((i + 1) as f32 * CHUNK);
+            assert_eq!(a[1..], b[..6]);
+            assert!(a.iter().all(|n| (0..CHUNKS).contains(n)));
+        }
+        assert_eq!(window(0.), window(LENGTH));
+    }
+    #[test]
     fn closed_track() {
         for n in 0..1000 {
             let d = n as f32 * LENGTH / 1000.;
@@ -219,7 +261,7 @@ mod tests {
     #[test]
     fn wall_and_finish() {
         let mut c = Car::default();
-        for _ in 0..6000 {
+        for _ in 0..36000 {
             c.tick(Drive {
                 gas: true,
                 steer: -1.,

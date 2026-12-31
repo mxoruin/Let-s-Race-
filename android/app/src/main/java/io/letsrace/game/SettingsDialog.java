@@ -1,4 +1,5 @@
 package io.letsrace.game;
+import static io.letsrace.game.BuildConfig.*;
 
 import android.animation.ValueAnimator;
 import android.app.Dialog;
@@ -16,7 +17,6 @@ import static io.letsrace.game.Preferences.*;
 
 /** Native overlay. Draft changes stay local until Apply. */
 final class SettingsDialog extends Dialog {
-    private static final int GOLD=0xffdacf9f, WHITE=0xfff2f2ef, ROW=0xdb0b0c0e, INK=0xff101113;
     private static final String[] NAMES={"Audio","Graphics","Camera","Controls","Gameplay"};
     private static final int[] ICONS={R.drawable.tab_audio,R.drawable.tab_graphics,
         R.drawable.tab_camera,R.drawable.tab_controls,R.drawable.tab_gameplay};
@@ -31,6 +31,39 @@ final class SettingsDialog extends Dialog {
     private LinearLayout list,nav;
     private ScrollView scroll;
     private View rail;
+    private boolean closing;
+    private ValueAnimator transition;
+
+    private void slide(View page, boolean enter) {
+        if (transition != null) transition.cancel();
+        boolean low = values.get(QUALITY)==0;
+        transition = ValueAnimator.ofFloat(enter ? 0f : page.getAlpha(), enter ? 1f : 0f);
+        transition.setDuration(low ? (enter ? 280 : 220) : (enter ? 150 : 110));
+        transition.setInterpolator(enter ? ease : new PathInterpolator(.4f,0,1,1));
+        transition.addUpdateListener(anim -> {
+            float alpha = (float)anim.getAnimatedValue();
+            page.setAlpha(alpha);
+            if (!low) {
+                page.setTranslationY(px(12)*(1-alpha));
+                if (Build.VERSION.SDK_INT>=31) {
+                    float radius=px(4)*(1-alpha);
+                    page.setRenderEffect(radius<.1f ? null :
+                        RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP));
+                }
+            }
+        });
+        if (!enter) transition.addListener(new android.animation.AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(android.animation.Animator a){dismiss();}
+        });
+        transition.start();
+    }
+
+    @Override public void onBackPressed(){
+        if (closing) return;
+        closing=true;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        slide(findViewById(android.R.id.content),false);
+    }
 
     SettingsDialog(RaceActivity activity) {
         super(activity,android.R.style.Theme_Material_NoActionBar_Fullscreen);
@@ -81,14 +114,15 @@ final class SettingsDialog extends Dialog {
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS :
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         w.setAttributes(params);
-        w.setBackgroundDrawable(new ColorDrawable(INK));
+        w.setWindowAnimations(0);
+        w.setBackgroundDrawable(new ColorDrawable(LOADING_BACKGROUND));
         w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_FULLSCREEN |
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
         FrameLayout root=new FrameLayout(getContext());
         GradientDrawable sky=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0xff555a62,0xff25282e,INK});
+            new int[]{SLATE,GRAPHITE,INK});
         sky.setGradientType(GradientDrawable.RADIAL_GRADIENT);
         sky.setGradientCenter(.7f,0); sky.setGradientRadius(px(610));
         root.setBackground(sky);
@@ -105,7 +139,7 @@ final class SettingsDialog extends Dialog {
         title=text("",18,WHITE); title.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(title,weight(1));
         TextView close=text("×",28,GOLD);
-        close.setContentDescription("Close settings"); button(close,this::dismiss);
+        close.setContentDescription("Close settings"); button(close,this::onBackPressed);
         header.addView(close,px(44),MATCH_PARENT);
         page.addView(header,MATCH_PARENT,px(47));
         View divider=new View(host);divider.setBackgroundColor(0x18ffffff);
@@ -138,11 +172,11 @@ final class SettingsDialog extends Dialog {
         list=line(true);scroll.addView(list,MATCH_PARENT,WRAP_CONTENT);
         body.addView(scroll,weight(1));
         LinearLayout footer=line(false);footer.setPadding(px(72),0,0,0);
-        TextView brand=text("LET'S RACE",15,0xffaaaaaa);
+        TextView brand=text("LET'S RACE",15,CAPTION);
         brand.setTypeface(Typeface.DEFAULT,Typeface.BOLD_ITALIC);brand.setGravity(Gravity.CENTER_VERTICAL);
         footer.addView(brand,weight(1));
         TextView reset=text("RESET DEFAULTS",11,WHITE);reset.setLetterSpacing(.08f);
-        reset.setBackground(box(0,0xff777777,0));button(reset,this::reset);
+        reset.setBackground(box(0,MUTED,0));button(reset,this::reset);
         footer.addView(reset,px(146),px(36));
         footer.addView(new Space(host),px(10),1);
         apply=text("APPLY",11,INK);apply.setTypeface(Typeface.DEFAULT_BOLD);
@@ -155,12 +189,13 @@ final class SettingsDialog extends Dialog {
             Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         bubble.bottomMargin=px(60);root.addView(toast,bubble);
         setContentView(root);render();
+        slide(findViewById(android.R.id.content),true);
     }
     private void render(){
         title.setText(NAMES[tab]+" Settings");
         for(int i=0;i<5;i++){
-            icons[i].setColorFilter(i==tab?GOLD:0xffa4a4a4);
-            icons[i].setBackgroundColor(i==tab?0x10dacf9f:0);
+            icons[i].setColorFilter(i==tab?GOLD:CAPTION);
+            icons[i].setBackgroundColor(i==tab?(GOLD & 0xffffff | 0x10000000):0);
             icons[i].setSelected(i==tab);
         }
         if(nav.getHeight()>0)rail.animate().translationY(tab*(nav.getHeight()/5))
@@ -224,12 +259,12 @@ final class SettingsDialog extends Dialog {
         };
         final GradientDrawable bg=box(ROW,0x0cffffff,0);
         final TextView value=text("",13,WHITE);
-        final ValueAnimator flash=ValueAnimator.ofArgb(0xff544f3c,ROW);
+        final ValueAnimator flash=ValueAnimator.ofArgb(FLASH,ROW);
         TextView prev,next;
         SeekBar slider;
         Row(Preferences k){
             key=k;view.setGravity(Gravity.CENTER_VERTICAL);view.setPadding(px(12),0,px(12),0);
-            view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x35dacf9f),bg,null));
+            view.setBackground(new RippleDrawable(ColorStateList.valueOf((GOLD & 0xffffff | 0x35000000)),bg,null));
             view.setClickable(true);
             TextView label=text(k.label,15,WHITE);label.setGravity(Gravity.CENTER_VERTICAL);
             view.addView(label,weight(6));
@@ -243,7 +278,7 @@ final class SettingsDialog extends Dialog {
                 slider.setContentDescription(k.label);
                 slider.setThumbTintList(ColorStateList.valueOf(GOLD));
                 slider.setProgressTintList(ColorStateList.valueOf(GOLD));
-                slider.setProgressBackgroundTintList(ColorStateList.valueOf(0xff48494c));
+                slider.setProgressBackgroundTintList(ColorStateList.valueOf(TRACK));
                 slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
                     public void onProgressChanged(SeekBar s,int v,boolean user){if(user)change(k,v);}
                     public void onStartTrackingTouch(SeekBar s){s.animate().scaleY(1.25f).setDuration(160);}

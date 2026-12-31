@@ -7,13 +7,7 @@ mod icons;
 mod telemetry;
 pub use controls::input as driving_input;
 pub struct Hud;
-const GOLD: Color = Color::srgb_u8(218, 207, 159);
-const WHITE: Color = Color::srgb_u8(242, 242, 239);
-const PANEL: Color = Color::srgb_u8(21, 23, 24);
-const EDGE: Color = Color::srgb_u8(76, 78, 80);
-const BLACK: Color = Color::srgb_u8(13, 13, 15);
-const SURFACE: Color = Color::srgb_u8(27, 31, 36);
-const MUTED: Color = Color::srgb_u8(119, 119, 117);
+use crate::theme::*;
 
 impl Plugin for Hud {
     fn build(&self, app: &mut App) {
@@ -46,7 +40,7 @@ struct Label(Part);
 #[derive(Component)]
 struct Symbol(Part);
 #[derive(Component)]
-struct Marker(usize);
+struct Marker;
 #[derive(Component)]
 struct Segment(usize);
 #[derive(Component, Default)]
@@ -195,17 +189,17 @@ fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             }
         }
         if p == Map {
-            for id in (0..6).rev() {
-                let d = if id == 0 { 9. } else { 5. };
+            {
+                let d = 9.;
                 entity.with_child((
-                    Marker(id),
+                    Marker,
                     Node {
                         position_type: PositionType::Absolute,
                         width: Val::Px(d),
                         height: Val::Px(d),
                         ..default()
                     },
-                    BackgroundColor(if id == 0 { GOLD } else { WHITE }),
+                    BackgroundColor(GOLD),
                     BorderRadius::MAX,
                 ));
             }

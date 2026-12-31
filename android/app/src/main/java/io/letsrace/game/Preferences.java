@@ -29,7 +29,6 @@ enum Preferences {
     INSET(3,"HUD Layout","Horizontal Inset",20,0,100),
     HEIGHT(3,"HUD Layout","Vertical Offset",15,0,100),
     OPACITY(3,"Advanced Controls","Control Opacity",85,20,100),
-    MODE(4,"Race Settings","Game Mode",1,"Time Trial","Quick Race"),
     LAPS(4,"Race Settings","Laps",0,"1","2","3","5");
 
     final int tab, initial, min, max;
@@ -50,7 +49,7 @@ enum Preferences {
             return new int[]{get(DETAIL),get(FPS),get(RATE),get(CAMERA),get(FOV),
                 get(SENSITIVITY),get(OPACITY),Integer.parseInt(LAPS.format(get(LAPS))),
                 get(STEER),get(MANUAL),get(DEAD),get(ASSIST),get(GAS),get(BRAKE),get(HAPTIC),
-                get(LAYOUT),get(SIZE),get(INSET),get(HEIGHT),get(MODE),0,0,0,0};
+                get(LAYOUT),get(SIZE),get(INSET),get(HEIGHT),(get(QUALITY)==0?1:0) | (android.animation.ValueAnimator.areAnimatorsEnabled()?0:2),0,0,0,0};
         }
         void save(Context c) {
             SharedPreferences.Editor editor=store(c).edit();

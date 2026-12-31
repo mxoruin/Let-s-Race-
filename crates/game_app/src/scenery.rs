@@ -1,4 +1,4 @@
-//! Bake flat shading into two indexed meshes, one static and one moving.
+//! Shared vehicle, garage and streamed outdoor meshes.
 use super::*;
 use crate::weather::Surface;
 use bevy::render::mesh::MeshAabb;
@@ -52,9 +52,6 @@ const INK: u32 = 0x111823;
 const RED: u32 = 0xaa3031;
 const WHITE: u32 = 0xfff9ea;
 
-pub fn rival_mesh() -> Mesh {
-    coupe(2).mesh()
-}
 fn coupe(paint: usize) -> Batch {
     let mut m = Batch::default();
     let body = [0x333743, 0xe64221, 0xcbd6e3][paint];
@@ -171,7 +168,11 @@ fn coupe(paint: usize) -> Batch {
 }
 #[derive(Component)]
 pub struct Track;
+#[derive(Component)]
+pub struct Chunk(i32, usize);
 pub fn refresh(
+    chunks: Query<(Entity, &Chunk)>,
+    mut backdrop: Single<&mut Transform, With<Track>>,
     mut commands: Commands,
     track: Single<Entity, With<Track>>,
     options: Res<settings::Options>,
@@ -189,16 +190,41 @@ pub fn refresh(
         *paint = s.paint;
     }
     let grid = s.phase == Phase::Grid;
+    let wanted = game_core::window(s.car.meters);
+    let mut loaded = [false; 7];
+    for (entity, Chunk(index, detail)) in &chunks {
+        if !grid && *detail == options.detail {
+            if let Some(slot) = wanted.iter().position(|v| v == index) {
+                loaded[slot] = true;
+                continue;
+            }
+        }
+        commands.entity(entity).despawn();
+    }
+    if grid {
+        backdrop.translation = Vec3::ZERO;
+    } else {
+        let (x, z, _) = course(s.car.meters, 0.);
+        backdrop.translation = Vec3::new(x, 0., z);
+        for (index, ready) in wanted.into_iter().zip(loaded) {
+            if ready {
+                continue;
+            }
+            let part = circuit(options.detail, index).mesh();
+            let bounds = part.compute_aabb().unwrap();
+            commands.spawn((
+                Chunk(index, options.detail),
+                bounds,
+                Mesh3d(meshes.add(part)),
+                MeshMaterial3d(material.0.clone()),
+            ));
+        }
+    }
     if *previous != Some((grid, options.detail)) {
         if let Some(surface) = surfaces.get_mut(&material.0) {
             surface.outdoors = if grid { 0. } else { 1. };
         }
-        let scene = if grid {
-            garage::build()
-        } else {
-            circuit(options.detail)
-        }
-        .mesh();
+        let scene = if grid { garage::build() } else { sky() }.mesh();
         // Bevy only auto-computes bounds for entities without an Aabb.
         // Replace the garage bounds before the next visibility pass.
         commands
@@ -209,7 +235,7 @@ pub fn refresh(
     }
 }
 mod garage;
-fn circuit(detail: usize) -> Batch {
+fn sky() -> Batch {
     let mut b = Batch::default();
     // Opaque sky enclosure. Vertex alpha tags sky and asphalt for the shader.
     b.block([0., 0., 0.], [960.; 3], WHITE);
@@ -217,9 +243,13 @@ fn circuit(detail: usize) -> Batch {
         c[3] = 0.;
     }
     b.block([0., -0.6, 0.], [900., 1., 900.], 0x688644);
-    for i in 0..240 {
+    b
+}
+fn circuit(detail: usize, index: i32) -> Batch {
+    let mut b = Batch::default();
+    for i in index * 32..(index + 1) * 32 {
         let p = |j: i32, w: f32, h: f32| {
-            let (x, z, _) = course(j as f32 * LENGTH / 240., w);
+            let (x, z, _) = course(j as f32 * 4., w);
             Vec3::new(x, h, z)
         };
         let road_start = b.colors.len();
@@ -294,6 +324,9 @@ fn circuit(detail: usize) -> Batch {
             }
         }
     }
+    if index != 0 {
+        return b;
+    }
     for i in 0..24 {
         for j in 0..2 {
             b.block(
@@ -308,7 +341,11 @@ fn circuit(detail: usize) -> Batch {
     }
     b.block([0., 7.6, -4.], [17., 1.2, 0.66], INK);
     for i in -4..=4 {
-        b.block([i as f32 * 1.7, 7.6, -3.65], [1.3, 0.28, 0.04], 0xdacf9f);
+        b.block(
+            [i as f32 * 1.7, 7.6, -3.65],
+            [1.3, 0.28, 0.04],
+            theme::GOLD_RGB,
+        );
     }
     b
 }

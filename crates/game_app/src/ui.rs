@@ -14,7 +14,8 @@ impl Plugin for RaceUi {
     }
 }
 #[derive(Component, Clone, Copy, PartialEq)]
-enum Item {
+pub(super) enum Item {
+    Shade,
     Brand,
     Circuit,
     Title,
@@ -27,16 +28,16 @@ enum Item {
 }
 use Item::*;
 
-const ACCENT: Color = Color::srgb(0.855, 0.812, 0.624);
-const DARK: Color = Color::srgba(0.043, 0.047, 0.055, 0.89);
-
+use theme::{BLACK, GOLD, WHITE};
+use transitions::{Effect, Transition};
 #[derive(Component)]
-struct Panel(Item, [f32; 4]);
+pub(super) struct Panel(Item, [f32; 4]);
 
 fn layout(mut commands: Commands) {
     for (item, rect, size) in [
+        (Shade, [0., 0., 100., 100.], 1.),
         (Brand, [4., 6., 22., 10.], 21.),
-        (Circuit, [4., 83., 24., 11.], 14.),
+        (Circuit, [4., 83., 24., 11.], 12.),
         (Title, [77., 24., 20., 10.], 18.),
         (Stats, [77., 34., 20., 16.], 13.),
         (Paint, [29., 83., 32., 11.], 14.),
@@ -59,7 +60,7 @@ fn layout(mut commands: Commands) {
                     justify_content: JustifyContent::Center,
                     ..default()
                 },
-                BackgroundColor(DARK),
+                BackgroundColor(BLACK.with_alpha(0.89)),
                 BorderRadius::all(Val::Px(1.)),
             ))
             .with_child((
@@ -69,19 +70,20 @@ fn layout(mut commands: Commands) {
                     font_size: size,
                     ..default()
                 },
-                TextColor(Color::WHITE),
+                TextColor(WHITE),
             ));
     }
 }
 fn visible(i: Item, p: Phase) -> bool {
     match i {
-        Retry => p == Paused,
+        Shade | Retry => p == Paused,
         Paint | Stats => p == Grid,
         Garage => matches!(p, Paused | Finish),
         Brand | Circuit | Title | Start | Settings => p != Driving,
     }
 }
-fn input(
+pub(super) fn input(
+    mut nav: ResMut<Transition>,
     window: Single<&Window>,
     touch: Res<Touches>,
     mut gestures: EventReader<bevy::input::touch::TouchInput>,
@@ -92,9 +94,11 @@ fn input(
     options: Res<settings::Options>,
 ) {
     s.controls = default();
-    if !window.focused {
+    if nav.busy() || !window.focused {
+        *swipe = None;
+        gestures.clear();
         *settings_finger = None;
-        if s.phase == Driving {
+        if !window.focused && s.phase == Driving {
             s.phase = Paused;
         }
         return;
@@ -104,7 +108,12 @@ fn input(
     let hit = |pos: Vec2| {
         let pos = pos / size * 100.;
         panels.iter().find_map(|Panel(i, [x, y, w, h])| {
-            (visible(*i, phase) && pos.x >= *x && pos.x < x + w && pos.y >= *y && pos.y < y + h)
+            (*i != Shade
+                && visible(*i, phase)
+                && pos.x >= *x
+                && pos.x < x + w
+                && pos.y >= *y
+                && pos.y < y + h)
                 .then_some(*i)
         })
     };
@@ -144,7 +153,7 @@ fn input(
 
     if open {
         *settings_finger = None;
-        settings::call("showSettings");
+        nav.start(phase, Effect::Blur, &options);
         return;
     }
     if action.is_some() {
@@ -152,24 +161,23 @@ fn input(
     }
     match action {
         Some(Paint) => s.paint = (s.paint + 1) % 3,
-        Some(Garage) => {
-            s.phase = Grid;
-            s.car = default();
-        }
-
-        Some(Start | Retry) => {
-            if s.phase != Paused || action == Some(Retry) {
-                s.car = default();
-                s.laps = options.laps;
-                rivals::reset(&mut s, &options);
-                settings::call("ignition");
-            }
-            s.phase = Driving;
-        }
+        Some(Garage) => nav.start(Grid, Effect::Warp, &options),
+        Some(Start) if phase == Paused => nav.start(Driving, Effect::Resume, &options),
+        Some(Start | Retry) => nav.start(
+            Driving,
+            if phase == Grid {
+                Effect::Warp
+            } else {
+                Effect::Push
+            },
+            &options,
+        ),
         _ => (),
     }
 }
 fn display(
+    nav: Res<Transition>,
+    options: Res<settings::Options>,
     time: Res<Time<Real>>,
     mut fade: Local<f32>,
     s: Res<Session>,
@@ -179,9 +187,12 @@ fn display(
     let active = |i| matches!(i, Start | Brand);
     *fade = if s.phase == Driving {
         0.
+    } else if options.reduced {
+        1.
     } else {
         (*fade + time.delta_secs() / 0.16).min(1.)
     };
+    let opacity = *fade * nav.pause_alpha();
     for (panel, mut node, mut bg, mut tr) in &mut panels {
         let mode = if visible(panel.0, s.phase) {
             Display::Flex
@@ -191,15 +202,32 @@ fn display(
         if node.display != mode {
             node.display = mode;
         }
-        let mut color = if active(panel.0) { ACCENT } else { DARK };
-        if s.phase == Paused {
-            color = color.with_alpha(color.alpha() * *fade);
-        }
-        let scale = Vec3::splat(if s.phase == Paused {
-            0.94 + 0.06 * *fade
+        let mut color = if panel.0 == Shade {
+            BLACK.with_alpha(0.7)
+        } else if active(panel.0) {
+            GOLD
         } else {
+            BLACK.with_alpha(0.89)
+        };
+        if s.phase == Paused {
+            color = color.with_alpha(color.alpha() * opacity);
+        }
+        let scale = Vec3::splat(if panel.0 == Shade {
             1.
+        } else if s.phase == Paused {
+            0.97 + 0.03 * opacity
+        } else {
+            1. + nav.zoom
         });
+
+        let left = Val::Percent(panel.1[0] + nav.offset.x * 100.);
+        let top = Val::Percent(panel.1[1] - nav.offset.y * 100.);
+        if node.left != left {
+            node.left = left;
+        }
+        if node.top != top {
+            node.top = top;
+        }
         if tr.scale != scale {
             tr.scale = scale;
         }
@@ -212,22 +240,23 @@ fn display(
             continue;
         }
         let mut color = if active(*i) {
-            Color::BLACK
+            BLACK
         } else if *i == Circuit {
-            ACCENT
+            GOLD
         } else {
-            Color::WHITE
+            WHITE
         };
         if s.phase == Paused {
-            color = color.with_alpha(*fade);
+            color = color.with_alpha(opacity);
         }
         if fg.0 != color {
             fg.0 = color;
         }
         let text = match i {
+            Shade => "",
             Settings => "SETTINGS",
             Brand => "LET'S RACE",
-            Circuit => "01   /   PINE RIDGE",
+            Circuit => "PINE RIDGE  8.45 KM",
             Garage => "GARAGE",
             Stats => "TOP   218 KM/H\n0-100   2.7 S",
             Paint => [

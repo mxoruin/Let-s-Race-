@@ -1,3 +1,9 @@
+## 0.1.10 • Pine Ridge solo
+
+- Drive an 8.448 km circuit with streamed scenery, a matching minimap and solo progress. One lap is the default. Extra laps take longer.
+- Start and exit with a gold sweep, open settings with a slide and blur on Android 12+, fade into results and push the camera on retry. Low graphics uses fades. Disabled Android animations skip page transitions.
+- Share the Carbon Gold palette between Android and Bevy. Remove AI cars and the Quick Race selector.
+
 ## 0.1.9 • Launcher icon
 
 - Use the supplied IconKitchen artwork for adaptive, themed and legacy Android launcher icons.

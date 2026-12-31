@@ -3,7 +3,12 @@ android {
     namespace 'io.letsrace.game'
     compileSdk 34
     ndkVersion '27.2.12479018'
+    buildFeatures { buildConfig true }
     defaultConfig {
+        new XmlSlurper().parse(file('src/main/res/values/colors.xml')).color.each { token ->
+            def hex = token.text().substring(1)
+            buildConfigField 'int', token.@name.text().toUpperCase(Locale.ROOT), '0x' + (hex.length()==6 ? 'ff' : '') + hex
+        }
         applicationId 'io.letsrace.game'
         minSdk 29
         targetSdk 34

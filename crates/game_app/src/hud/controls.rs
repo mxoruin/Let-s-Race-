@@ -42,6 +42,7 @@ fn pedals(c: &Controls, o: &settings::Options) -> Drive {
     }
 }
 pub fn input(
+    nav: Res<crate::transitions::Transition>,
     mut touches: EventReader<TouchInput>,
     mut c: ResMut<Controls>,
     mut s: ResMut<Session>,
@@ -50,7 +51,7 @@ pub fn input(
     window: Single<&Window>,
     time: Res<Time>,
 ) {
-    if !window.focused || s.phase != Phase::Driving {
+    if nav.busy() || !window.focused || s.phase != Phase::Driving {
         touches.clear();
         *c = default();
         s.controls = default();

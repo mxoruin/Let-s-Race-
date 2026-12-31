@@ -17,7 +17,24 @@ pub fn index(p: Part) -> Option<usize> {
         _ => return None,
     })
 }
-// One alpha atlas generated at startup. The map uses the same radius and straights as the circuit.
+pub fn map_point(m: f32) -> Vec2 {
+    static BOUNDS: std::sync::OnceLock<(Vec2, Vec2)> = std::sync::OnceLock::new();
+    let point = |d| {
+        let (x, z, _) = course(d, 0.);
+        Vec2::new(-z, x)
+    };
+    let (lo, hi) = *BOUNDS.get_or_init(|| {
+        let mut lo = Vec2::ZERO;
+        let mut hi = lo;
+        for i in 0..1024 {
+            let v = point(i as f32 * LENGTH / 1024.);
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        (lo, hi)
+    });
+    Vec2::splat(0.14) + (point(m) - lo) / (hi - lo) * 0.72
+}
 pub fn atlas(images: &mut Assets<Image>) -> Handle<Image> {
     let mut pixels = vec![0u8; 384 * 384 * 4];
     for tile in 0..9 {
@@ -64,7 +81,6 @@ pub fn atlas(images: &mut Assets<Image>) -> Handle<Image> {
                         255
                     }
                     5 if a > 0.09 && a < 0.31 && b < 0.47 => 255,
-                    6 if (((a * 57. - 27.).max(0.)).hypot(y * 34.5) - 11.).abs() < 1.6 => 206,
                     7 | 8
                         if b < 0.39
                             && ((if tile == 7 { x } else { -x }) - b + 0.19).abs() < 0.09 =>
@@ -75,20 +91,32 @@ pub fn atlas(images: &mut Assets<Image>) -> Handle<Image> {
                 };
                 let at = 4 * ((tile / 3 * 128 + j) * 384 + tile % 3 * 128 + i);
                 let rgba = match tile {
-                    0 if y < -0.8 && a < 0.042 && r < 0.96 => [218, 207, 159, 255],
+                    0 if y < -0.8 && a < 0.042 && r < 0.96 => GOLD.to_srgba().to_u8_array(),
                     0 if (0.83..0.94).contains(&r) => [45, 49, 54, 243],
                     0 if r < 0.21 => {
                         if (a + y * 0.42).abs() < 0.042 && b < 0.125 {
-                            [218, 207, 159, 255]
+                            GOLD.to_srgba().to_u8_array()
                         } else {
                             [24, 26, 32, 255]
                         }
                     }
-                    0 if alpha == 58 => [13, 13, 15, 104],
+                    0 if alpha == 58 => BLACK.with_alpha(104. / 255.).to_srgba().to_u8_array(),
                     0 if alpha > 0 => [206, 206, 200, 255],
                     _ => [255, 255, 255, alpha],
                 };
                 pixels[at..at + 4].copy_from_slice(&rgba);
+            }
+        }
+    }
+    for n in 0..2048 {
+        let v = map_point(n as f32 * LENGTH / 2048.) * 128.;
+        for y in -3..=3 {
+            for x in -2..=2 {
+                if x * x * 3 + y * y > 10 {
+                    continue;
+                }
+                let at = 4 * ((256 + (v.y as i32 + y) as usize) * 384 + (v.x as i32 + x) as usize);
+                pixels[at..at + 4].copy_from_slice(&[255, 255, 255, 206]);
             }
         }
     }

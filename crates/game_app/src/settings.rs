@@ -26,13 +26,14 @@ pub struct Options {
     pub size: f32,
     pub inset: f32,
     pub height: f32,
-    pub opponents: bool,
+    pub low: bool,
+    pub reduced: bool,
     pub safe: [i32; 4],
 }
 impl Default for Options {
     fn default() -> Self {
         Self::from([
-            1, 0, 1, 0, 50, 65, 85, 1, 1, 0, 8, 35, 80, 75, 0, 0, 75, 20, 15, 1, 0, 0, 0, 0,
+            1, 0, 1, 0, 50, 65, 85, 1, 1, 0, 8, 35, 80, 75, 0, 0, 75, 20, 15, 0, 0, 0, 0, 0,
         ])
     }
 }
@@ -56,7 +57,8 @@ impl From<[i32; 24]> for Options {
             size: size as f32,
             inset: inset as f32,
             height: height as f32,
-            opponents: race == 1,
+            low: race & 1 != 0,
+            reduced: race & 2 != 0,
             safe: [l, t, r, b],
             fov: fov.clamp(35, 90) as f32,
             steer: steer as f32 / 65.,

@@ -1,8 +1,9 @@
 mod audio;
 mod hud;
-mod rivals;
 mod scenery;
 mod settings;
+mod theme;
+mod transitions;
 mod ui;
 mod weather;
 use bevy::prelude::*;
@@ -25,8 +26,6 @@ struct Session {
     laps: usize,
     orbit: f32,
     paint: usize,
-    rivals: [Car; 5],
-    count: usize,
     camera: usize,
 }
 
@@ -46,8 +45,7 @@ fn main() {
         .add_plugins(weather::Evening)
         .add_plugins(ui::RaceUi)
         .add_plugins(hud::Hud)
-        .add_systems(Startup, rivals::spawn)
-        .add_systems(Update, rivals::draw)
+        .add_plugins(transitions::Navigation)
         .add_systems(Startup, scenery::setup)
         .add_systems(FixedUpdate, simulate)
         .add_systems(PreUpdate, (settings::resize, settings::sync).chain())
@@ -100,20 +98,17 @@ fn loading_complete(
     *ready = true;
 }
 
-fn simulate(mut session: ResMut<Session>) {
-    if session.phase != Phase::Driving {
+fn simulate(mut session: ResMut<Session>, t: Res<transitions::Transition>) {
+    if t.busy() || session.phase != Phase::Driving {
         return;
     }
     let input = session.controls;
     let distance = session.laps as f32 * LENGTH;
-    rivals::advance(&mut session, distance);
     session.car.advance(input, distance);
-    if session.car.meters >= distance {
-        session.phase = Phase::Finish;
-    }
 }
 
 fn follow(
+    nav: Res<transitions::Transition>,
     s: Res<Session>,
     options: Res<settings::Options>,
     time: Res<Time>,
@@ -165,6 +160,10 @@ fn follow(
         *blend = None;
         (eye, target)
     };
-    **cam =
-        Transform::from_translation(pivot + rot * eye).looking_at(pivot + rot * target, Vec3::Y);
+    if let Projection::Perspective(lens) = &mut **lens {
+        lens.fov /= 1. + nav.zoom;
+    }
+    let pan = rot * Vec3::new(-nav.offset.x * 7., -nav.offset.y * 4., 0.);
+    **cam = Transform::from_translation(pivot + rot * eye + pan)
+        .looking_at(pivot + rot * target + pan, Vec3::Y);
 }

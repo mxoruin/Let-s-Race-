@@ -1,3 +1,17 @@
 <resources>
     <color name="loading_background">#0D0D0F</color>
+    <color name="gold">#DACF9F</color>
+    <color name="white">#F2F2EF</color>
+    <color name="panel">#151718</color>
+    <color name="edge">#4C4E50</color>
+    <color name="surface">#1B1F24</color>
+    <color name="muted">#777775</color>
+    <color name="row">#DB0B0C0E</color>
+    <color name="ink">#101113</color>
+    <color name="caption">#AAAAAA</color>
+    <color name="status">#929292</color>
+    <color name="slate">#555A62</color>
+    <color name="graphite">#25282E</color>
+    <color name="flash">#544F3C</color>
+    <color name="track">#48494C</color>
 </resources>

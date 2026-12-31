@@ -5,7 +5,7 @@ pub struct Data {
     pub speed: i32,
     pub gear: i32,
     pub lap: i32,
-    pub place: i32,
+    pub progress: i32,
     pub fps: i32,
 }
 pub fn collect(
@@ -22,10 +22,7 @@ pub fn collect(
     d.gear = s.car.gear as i32;
     d.rpm += (s.car.rpm / 7500. - d.rpm) * (time.delta_secs() * 12.).min(1.);
     d.lap = 1 + (s.car.meters.max(0.) / LENGTH) as i32;
-    d.place = 1 + s.rivals[..s.count]
-        .iter()
-        .filter(|r| r.meters > s.car.meters)
-        .count() as i32;
+    d.progress = (100. * s.car.meters / (LENGTH * s.laps as f32)).clamp(0., 100.) as i32;
     samples.0 += time.delta_secs();
     samples.1 += 1;
     if samples.0 >= 0.5 {
@@ -68,7 +65,7 @@ pub fn readouts(
         let value = match p {
             Speed => d.speed,
             Lap => d.lap * 10 + s.laps as i32,
-            Position => d.place * 10 + s.count as i32 + 1,
+            Position => d.progress,
             Fps => d.fps,
             Gear => d.gear,
             _ => continue,
@@ -86,7 +83,7 @@ pub fn readouts(
         let _ = match p {
             Speed => write!(label.0, "{:03} KM/H", value),
             Lap => write!(label.0, "LAP  {} / {}", d.lap, s.laps),
-            Position => write!(label.0, "POS  {} / {}", d.place, s.count + 1),
+            Position => write!(label.0, "RUN  {}%", d.progress),
             Fps => write!(label.0, "{} FPS", value),
             Gear => label
                 .0
@@ -99,24 +96,10 @@ pub fn minimap(s: Res<Session>, mut markers: Query<(&Marker, &mut Node)>) {
     if s.phase != Phase::Driving {
         return;
     }
-    for (Marker(id), mut node) in &mut markers {
-        let mode = if *id <= s.count {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != mode {
-            node.display = mode;
-        }
-        if *id > s.count {
-            continue;
-        }
-        let car = if *id == 0 { s.car } else { s.rivals[*id - 1] };
-        let (x, z, _) = course(car.meters, car.lane);
-        let r = if *id == 0 { 4.5 } else { 2.5 };
-        let dz = z + 54.;
-        let left = Val::Px((57. - (dz + dz.clamp(-54., 54.)) * 0.25 - r).round());
-        let top = Val::Px((34.5 + (x - 44.) * 0.25 - r).round());
+    for (_, mut node) in &mut markers {
+        let p = icons::map_point(s.car.meters);
+        let left = Val::Px((p.x * 114. - 4.5).round());
+        let top = Val::Px((p.y * 69. - 4.5).round());
         if node.left != left {
             node.left = left;
         }

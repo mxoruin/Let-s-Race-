@@ -1,6 +1,6 @@
 use super::*;
 const STEEL: u32 = 0x34383e;
-const BRASS: u32 = 0xdacf9f;
+const BRASS: u32 = crate::theme::GOLD_RGB;
 
 pub(super) fn build() -> Batch {
     let mut m = Batch::default();
