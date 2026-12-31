@@ -1,3 +1,9 @@
+## 0.1.42 • Android frame buffering and city materials
+
+- Request a maximum frame latency of three with FIFO presentation. Android can clamp this request. Check input latency and frame pacing on hardware.
+- Combine city normal, height and ambient occlusion into one filtered lookup. Brick and glass add 0.67 MiB to the material array. Preserve geometry, resolution and filtering.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.41 • Android frame pacing
 
 - Fix missing startup car texture coordinates. Request the selected frame rate on Android 11+ surfaces. Reserve GPU pass queries for GPU (restart) or explicit profiling runs.

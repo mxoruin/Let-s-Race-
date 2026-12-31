@@ -44,8 +44,24 @@ struct Output {
     let height=in.coords.z;
     let size=select(select(vec2<f32>(1.),vec2<f32>(2.4),k==1),vec2<f32>(1.76,1.2),k==0);
     let uv=metres/size;
-    let base=textureSample(maps,filtering,uv,2*k);
-    let detail=textureSample(maps,filtering,uv,2*k+1);
+    // Flat material index. Reconstruct the baker's linear colour ramps
+    // after filtering the normal, height and occlusion together.
+    let layer=select(select(14,15,k==2),select(18,19,k==4),k==0 || k==4);
+    let detail=textureSample(maps,filtering,uv,layer);
+    let h=detail.z;
+    let cavity=max(0.,(1.-detail.w)/0.9-0.5*max(0.,0.52-h));
+    var base=vec3<f32>(0.42+0.34*h);
+    var finishRough=0.56-0.28*h;
+    if k==0 {
+        base=vec3<f32>(0.19,0.17,0.15)+vec3<f32>(0.21,-0.044,-0.081)*h;
+        finishRough=0.91-0.17*h;
+    }else if k==1 {
+        base=vec3<f32>(0.186,0.185,0.18)+vec3<f32>(0.16,0.156,0.15)*h;
+        finishRough=0.89-0.18*h;
+    }else if k==4 {
+        base=vec3<f32>(0.025,0.048,0.075)+vec3<f32>(0.025,0.037,0.049)*h;
+        finishRough=0.18-0.14*h;
+    }
     let stain=textureSample(maps,filtering,metres*0.067,2).a;
     let n=relief(in.normal.xyz,t,detail.xy);
     let v=normalize(in.ray);
@@ -69,7 +85,7 @@ struct Output {
     // Recesses catch less warm skylight beneath projecting ledges.
     let recess=1.-0.26*(1.-smoothstep(0.,0.105,1.-down))*in.finish.w;
     albedo*=recess;
-    let rough=clamp(detail.z+dirt*0.35+rust*0.3,0.05,1.);
+    let rough=clamp(finishRough+0.2*cavity+dirt*0.35+rust*0.3,0.05,1.);
     let f0=mix(vec3<f32>(0.04),albedo,metal);
     let sky=vec3<f32>(0.53,0.62,0.77)*(0.72+n.y*0.25+0.28*smoothstep(0.,22.,height));
     let sun=vec3<f32>(1.32,0.77,0.41);

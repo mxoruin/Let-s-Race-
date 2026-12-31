@@ -99,7 +99,7 @@ pub fn finishes() -> Image {
         Extent3d {
             width: 256,
             height: 256,
-            depth_or_array_layers: 18,
+            depth_or_array_layers: 20,
         },
         TextureDimension::D2,
         TextureFormat::Rgba8Unorm,

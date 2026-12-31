@@ -57,7 +57,15 @@ fn main() {
             focused_mode: bevy::winit::UpdateMode::Continuous,
             ..bevy::winit::WinitSettings::mobile()
         })
-        .add_plugins(DefaultPlugins)
+        .add_plugins(DefaultPlugins.set(bevy::window::WindowPlugin {
+            primary_window: Some(Window {
+                // Leave FIFO enabled. Give the Android compositor one more
+                // image to release while the renderer records the next frame.
+                desired_maximum_frame_latency: std::num::NonZeroU32::new(3),
+                ..default()
+            }),
+            ..default()
+        }))
         .add_plugins(weather::Evening)
         .add_plugins(city::Avenue)
         .add_plugins(ui::RaceUi)
