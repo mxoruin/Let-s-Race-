@@ -66,6 +66,7 @@ Keep the device, display refresh rate, graphics preset, camera and car fixed bet
 
 - Enable FPS Counter and pause after at least 30 driving frames. FRAME and P95 summarize the latest complete group of 30 engine intervals in milliseconds. UPDATE is elapsed time across the main app schedule after pacing, excluding render extraction, GPU completion and presentation. A 60 FPS frame has 16.67 ms available.
 - Run `python3 scripts/frame_times.py` during gameplay to measure presented frames on devices exposing SurfaceFlinger latency history. Compare multiple samples. The script reads up to 100 intervals.
+- On a phone, choose Graphics → FPS Counter → GPU (restart), apply, then fully restart. Drive for at least 30 frames and pause. The footer shows milliseconds for average frame time, P95, update, opaque 3D and directional shadows. Missing GPU samples display --. Return to On or Off and restart to remove profiling overhead.
 - For a separate diagnostic run, launch `adb shell am start -S -n io.letsrace.game/.RaceActivity --ez profile_render true`, start a race, then filter `adb logcat` for `RaceProfile`. Bevy reports pass timings on supported drivers. GPU timestamps require device support. Overlapping spans cannot be summed. Restart normally after profiling to avoid query overhead.
 - Use [Android GPU Inspector](https://developer.android.com/agi/frame-trace/frame-profiler) to inspect draw calls and [Android frame pacing guidance](https://developer.android.com/games/sdk/frame-pacing) when CPU and GPU timings are below budget but presentation is uneven.
 

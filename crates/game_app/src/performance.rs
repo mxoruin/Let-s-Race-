@@ -3,6 +3,8 @@ use bevy::diagnostic::DiagnosticsStore;
 use std::time::Instant;
 
 pub struct FrameReport;
+#[derive(Resource)]
+struct Profiling;
 #[derive(Default, Resource)]
 pub struct Summary(pub String);
 
@@ -14,7 +16,8 @@ impl Plugin for FrameReport {
             .add_systems(Last, collect.after(audio::update));
         // GPU query readbacks are opt-in and never required for normal play.
         if settings::activity_int("profileRender") == 1 {
-            app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
+            app.insert_resource(Profiling)
+                .add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
                 .add_systems(Last, log_passes);
         }
     }
@@ -38,6 +41,8 @@ fn collect(
     stamp: Res<Start>,
     mut samples: Local<Samples>,
     mut report: ResMut<Summary>,
+    diag: Res<DiagnosticsStore>,
+    profile: Option<Res<Profiling>>,
 ) {
     if !options.fps || s.phase != Phase::Driving {
         samples.active = false;
@@ -62,7 +67,30 @@ fn collect(
     let mean = samples.frame.iter().sum::<f32>() / count as f32;
     let p95 = samples.frame[28];
     let update = samples.update / count as f32;
-    report.0 = format!("FRAME {mean:.1}   P95 {p95:.1}   UPDATE {update:.1} ms");
+    if profile.is_some() {
+        let timing = |name: &str| {
+            let mut passes = diag
+                .iter()
+                .filter(|d| {
+                    let path = d.path().as_str();
+                    path.ends_with("elapsed_gpu") && path.contains(name)
+                })
+                .filter_map(|d| d.average())
+                .peekable();
+            if passes.peek().is_none() {
+                "--".to_owned()
+            } else {
+                format!("{:.1}", passes.sum::<f64>())
+            }
+        };
+        report.0 = format!(
+            "ms  AVG {mean:.1}  P95 {p95:.1}  UPD {update:.1}  3D {}  SH {}",
+            timing("main_opaque_pass_3d"),
+            timing("shadow pass directional")
+        );
+    } else {
+        report.0 = format!("FRAME {mean:.1}   P95 {p95:.1}   UPDATE {update:.1} ms");
+    }
     samples.frame.clear();
     samples.update = 0.;
 }

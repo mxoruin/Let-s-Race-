@@ -1,3 +1,9 @@
+## 0.1.23 • Wet road and headlight performance
+
+- Cache the ground beam profile and use a repeating wet surface lookup shared with tyre audio. Skip rain calculations outside visible streaks.
+- Added optional GPU timings in the pause footer. Choose Graphics → FPS Counter → GPU (restart), apply and fully restart. Switch back and restart after measuring.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.22 • Android installation
 
 - Fresh APK signed with the same preview key using both v2 and v3. Android 10 or later with ARM64 support is required.

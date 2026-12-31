@@ -495,6 +495,8 @@ pub fn setup(
             256,
         )),
         headlights: beams.buffer.clone(),
+        lattice: images.add(environment::lattice()),
+        ground: images.add(environment::beam_ground()),
         sun: Vec3::from(environment::SUN).extend(0.),
         tint: Vec3::from(environment::TINT).extend(1.),
     });

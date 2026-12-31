@@ -1,11 +1,12 @@
 use super::*;
 
 // Sample the same world-space noise as evening.wgsl at the tyre contact patches.
-fn hash(p: Vec2) -> f32 {
+pub(crate) fn hash(p: Vec2) -> f32 {
+    let p = p - ((p + Vec2::splat(256.)) / 512.).floor() * 512.;
     let q = Vec3::new(p.x * 0.1031, p.y * 0.1030, p.x * 0.0973);
     let mut q = q - q.floor();
     q += Vec3::splat(q.dot(Vec3::new(q.y, q.z, q.x) + Vec3::splat(33.33)));
-    ((q.x + q.y) * q.z).fract()
+    (((q.x + q.y) * q.z).fract() * 255.).round() / 255.
 }
 fn noise(p: Vec2) -> f32 {
     let c = p.floor();

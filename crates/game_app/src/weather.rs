@@ -89,6 +89,12 @@ pub struct Surface {
     pub sun: Vec4,
     #[uniform(11)]
     pub tint: Vec4,
+    #[texture(12)]
+    #[sampler(13)]
+    pub lattice: Handle<Image>,
+    #[texture(14)]
+    #[sampler(15)]
+    pub ground: Handle<Image>,
 }
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 pub enum Layer {

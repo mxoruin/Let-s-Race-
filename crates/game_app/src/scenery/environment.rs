@@ -116,3 +116,50 @@ pub(super) fn baked(bytes: &[u8], width: u32) -> Image {
         bevy::image::ImageSampler::Descriptor(bevy::image::ImageSamplerDescriptor::linear());
     image
 }
+
+fn lookup(width: u32, height: u32, sample: impl Fn(u32, u32) -> f32) -> Image {
+    let bytes = (0..width * height)
+        .map(|i| (sample(i % width, i / width) * 255.).round() as u8)
+        .collect();
+    let mut image = Image::new(
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        bytes,
+        TextureFormat::R8Unorm,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.sampler = bevy::image::ImageSampler::linear();
+    image
+}
+
+pub fn lattice() -> Image {
+    use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
+    let mut image = lookup(512, 512, |x, y| {
+        crate::audio::hash(Vec2::new(x as f32, y as f32))
+    });
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        ..ImageSamplerDescriptor::linear()
+    });
+    image
+}
+
+// Ground section of the twin cones. Square-root encoding preserves dim tails.
+pub fn beam_ground() -> Image {
+    lookup(256, 512, |x, y| {
+        let d = y as f32 * 43. / 511.;
+        let spread = 0.36 + d * 0.24;
+        let lateral = x as f32 * (0.72 + spread * 3.) / 255.;
+        let cone = |s: f32| (-1.6 * ((lateral - s) / spread).powi(2)).exp();
+        let dy = (-0.58 + d * 0.044) / (0.17 + d * 0.095);
+        let t = ((d - 24.) / 19.).clamp(0., 1.);
+        ((cone(0.72) + cone(-0.72)) * (-dy * dy).exp() * (1. - t * t * (3. - 2. * t))
+            / (2. + d * d * 0.008))
+            .sqrt()
+    })
+}

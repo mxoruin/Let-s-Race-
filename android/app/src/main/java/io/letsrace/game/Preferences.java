@@ -13,7 +13,7 @@ enum Preferences {
     SCREEN(1,"Basic","Screen Mode",0,"Full Screen"),
     RATE(1,"Basic","Frame Rate",1,"30 FPS","60 FPS"),
     DETAIL(1,"Advanced Graphics","Scenery Detail",1,"Low","High","Max"),
-    FPS(1,"Advanced Graphics","FPS Counter",0,"Off","On"),
+    FPS(1,"Advanced Graphics","FPS Counter",0,"Off","On","GPU (restart)"),
     CAMERA(2,"Camera","Camera Mode",0,"Chase","Hood","Bumper"),
     FOV(2,"Camera","Field of View",50,35,90),
     STEER(3,"Basic","Steering Mode",1,"Buttons","Wheel","Tilt"),

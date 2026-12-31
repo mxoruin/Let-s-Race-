@@ -11,17 +11,21 @@ fn hash(p:vec2<f32>) -> f32 {
     q+=dot(q,q.yzx+33.33);
     return fract((q.x+q.y)*q.z);
 }
+@group(2) @binding(12) var lattice: texture_2d<f32>;
+@group(2) @binding(13) var tile_sampler: sampler;
+@group(2) @binding(14) var ground: texture_2d<f32>;
+@group(2) @binding(15) var ground_sampler: sampler;
 fn noise(p:vec2<f32>) -> f32 {
     let c=floor(p);
     let f=fract(p);
     let t=f*f*(3.0-2.0*f);
-    return mix(mix(hash(c),hash(c+vec2<f32>(1.,0.)),t.x),
-        mix(hash(c+vec2<f32>(0.,1.)),hash(c+1.),t.x),t.y);
+    return textureSampleLevel(lattice,tile_sampler,(c+t+0.5)/512.,0.).r;
 }
 fn drizzle(pixel:vec2<f32>) -> f32 {
     let p=vec2<f32>(pixel.x+pixel.y*0.16,pixel.y)/view.viewport.w;
     let col=floor(p.x*54.);
     let v=p.y*9.-globals.time*(9.+hash(vec2<f32>(col,3.))*5.);
+    if abs(fract(v)-0.5)>=0.12 {return 0.;}
     let seed=vec2<f32>(col,floor(v));
     let dx=abs(fract(p.x*54.)-hash(seed));
     return (1.-smoothstep(0.,0.065,dx))*(1.-smoothstep(0.,0.12,abs(fract(v)-0.5)))
@@ -67,6 +71,11 @@ fn headlights(pos:vec3<f32>)->vec3<f32>{
     let lateral=abs(dot(delta,vec2<f32>(-lamps.w,lamps.z)));
     let spread=0.36+distance_ahead*0.24;
     if lateral>0.72+spread*3. {return vec3<f32>(0.);}
+    if abs(pos.y)<0.001 {
+        let uv=(vec2<f32>(lateral/(0.72+spread*3.),distance_ahead/43.)*vec2<f32>(255.,511.)+0.5)/vec2<f32>(256.,512.);
+        let intensity=textureSampleLevel(ground,ground_sampler,uv,0.).r;
+        return vec3<f32>(3.5,4.,4.5)*intensity*intensity;
+    }
     let dx=(vec2<f32>(lateral)-vec2<f32>(0.72,-0.72))/spread;
     let dy=(pos.y-0.58+distance_ahead*0.044)/(0.17+distance_ahead*0.095);
     let cones=exp(-1.6*dx*dx);

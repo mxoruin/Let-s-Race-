@@ -88,7 +88,7 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
                 .setPositiveButton("Close",null).show();
         });
     }
-    public int profileRender(){return getIntent().getBooleanExtra("profile_render",false)?1:0;}
+    public int profileRender(){return getIntent().getBooleanExtra("profile_render",false) || getSharedPreferences("lr-settings-v1",MODE_PRIVATE).getInt("FPS",0)==2?1:0;}
     public int surfaceSize(){ return surface; }
     public void loadingStage(int value) {
         runOnUiThread(()->{
