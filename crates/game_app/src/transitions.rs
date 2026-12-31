@@ -30,7 +30,7 @@ impl Effect {
             Self::Blur => (110., 150.),
             Self::Warp => (190., 230.),
             Self::Push => (250., 350.),
-            Self::Resume => (120., 0.),
+            Self::Resume => (150., 0.),
         }
     }
 }

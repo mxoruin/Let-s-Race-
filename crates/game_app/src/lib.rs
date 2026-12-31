@@ -1,5 +1,6 @@
 mod audio;
 mod hud;
+mod pause;
 mod scenery;
 mod settings;
 mod theme;
@@ -45,6 +46,7 @@ fn main() {
         .add_plugins(weather::Evening)
         .add_plugins(ui::RaceUi)
         .add_plugins(hud::Hud)
+        .add_plugins(pause::PauseMenu)
         .add_plugins(transitions::Navigation)
         .add_systems(Startup, scenery::setup)
         .add_systems(FixedUpdate, simulate)

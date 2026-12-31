@@ -15,12 +15,10 @@ impl Plugin for RaceUi {
 }
 #[derive(Component, Clone, Copy, PartialEq)]
 pub(super) enum Item {
-    Shade,
     Brand,
     Circuit,
     Title,
     Start,
-    Retry,
     Settings,
     Paint,
     Garage,
@@ -35,7 +33,6 @@ pub(super) struct Panel(Item, [f32; 4]);
 
 fn layout(mut commands: Commands) {
     for (item, rect, size) in [
-        (Shade, [0., 0., 100., 100.], 1.),
         (Brand, [4., 6., 22., 10.], 21.),
         (Circuit, [4., 83., 24., 11.], 12.),
         (Title, [77., 24., 20., 10.], 18.),
@@ -43,7 +40,6 @@ fn layout(mut commands: Commands) {
         (Paint, [29., 83., 32., 11.], 14.),
         (Garage, [4., 65., 24., 11.], 15.),
         (Start, [73., 82., 24., 12.], 19.),
-        (Retry, [4., 36., 28., 12.], 16.),
         (Settings, [78., 6., 19., 10.], 15.),
     ] {
         let [x, y, w, h] = rect;
@@ -76,10 +72,9 @@ fn layout(mut commands: Commands) {
 }
 fn visible(i: Item, p: Phase) -> bool {
     match i {
-        Shade | Retry => p == Paused,
         Paint | Stats => p == Grid,
-        Garage => matches!(p, Paused | Finish),
-        Brand | Circuit | Title | Start | Settings => p != Driving,
+        Garage => p == Finish,
+        Brand | Circuit | Title | Start | Settings => matches!(p, Grid | Finish),
     }
 }
 pub(super) fn input(
@@ -108,12 +103,7 @@ pub(super) fn input(
     let hit = |pos: Vec2| {
         let pos = pos / size * 100.;
         panels.iter().find_map(|Panel(i, [x, y, w, h])| {
-            (*i != Shade
-                && visible(*i, phase)
-                && pos.x >= *x
-                && pos.x < x + w
-                && pos.y >= *y
-                && pos.y < y + h)
+            (visible(*i, phase) && pos.x >= *x && pos.x < x + w && pos.y >= *y && pos.y < y + h)
                 .then_some(*i)
         })
     };
@@ -137,7 +127,7 @@ pub(super) fn input(
             }
         }
     }
-    if phase == Driving {
+    if matches!(phase, Driving | Paused) {
         *settings_finger = None;
         return;
     }
@@ -162,8 +152,7 @@ pub(super) fn input(
     match action {
         Some(Paint) => s.paint = (s.paint + 1) % 3,
         Some(Garage) => nav.start(Grid, Effect::Warp, &options),
-        Some(Start) if phase == Paused => nav.start(Driving, Effect::Resume, &options),
-        Some(Start | Retry) => nav.start(
+        Some(Start) => nav.start(
             Driving,
             if phase == Grid {
                 Effect::Warp
@@ -177,22 +166,11 @@ pub(super) fn input(
 }
 fn display(
     nav: Res<Transition>,
-    options: Res<settings::Options>,
-    time: Res<Time<Real>>,
-    mut fade: Local<f32>,
     s: Res<Session>,
     mut panels: Query<(&Panel, &mut Node, &mut BackgroundColor, &mut Transform)>,
     mut labels: Query<(&Item, &mut Text, &mut TextColor)>,
 ) {
     let active = |i| matches!(i, Start | Brand);
-    *fade = if s.phase == Driving {
-        0.
-    } else if options.reduced {
-        1.
-    } else {
-        (*fade + time.delta_secs() / 0.16).min(1.)
-    };
-    let opacity = *fade * nav.pause_alpha();
     for (panel, mut node, mut bg, mut tr) in &mut panels {
         let mode = if visible(panel.0, s.phase) {
             Display::Flex
@@ -202,24 +180,12 @@ fn display(
         if node.display != mode {
             node.display = mode;
         }
-        let mut color = if panel.0 == Shade {
-            BLACK.with_alpha(0.7)
-        } else if active(panel.0) {
+        let color = if active(panel.0) {
             GOLD
         } else {
             BLACK.with_alpha(0.89)
         };
-        if s.phase == Paused {
-            color = color.with_alpha(color.alpha() * opacity);
-        }
-        let scale = Vec3::splat(if panel.0 == Shade {
-            1.
-        } else if s.phase == Paused {
-            0.97 + 0.03 * opacity
-        } else {
-            1. + nav.zoom
-        });
-
+        let scale = Vec3::splat(1. + nav.zoom);
         let left = Val::Percent(panel.1[0] + nav.offset.x * 100.);
         let top = Val::Percent(panel.1[1] - nav.offset.y * 100.);
         if node.left != left {
@@ -239,21 +205,17 @@ fn display(
         if !visible(*i, s.phase) {
             continue;
         }
-        let mut color = if active(*i) {
+        let color = if active(*i) {
             BLACK
         } else if *i == Circuit {
             GOLD
         } else {
             WHITE
         };
-        if s.phase == Paused {
-            color = color.with_alpha(opacity);
-        }
         if fg.0 != color {
             fg.0 = color;
         }
         let text = match i {
-            Shade => "",
             Settings => "SETTINGS",
             Brand => "LET'S RACE",
             Circuit => "PINE RIDGE  8.45 KM",
@@ -265,7 +227,6 @@ fn display(
                 "PAINT   /   ICE   >",
             ][s.paint],
             Title => match s.phase {
-                Paused => "PAUSED",
                 Finish => {
                     let v = format!("{:.2} SEC", s.car.seconds);
                     if label.0 != v {
@@ -276,11 +237,9 @@ fn display(
                 _ => "VANTA  GT",
             },
             Start => match s.phase {
-                Paused => "RESUME   >",
                 Finish => "RETRY   >",
                 _ => "START   >",
             },
-            Retry => "RESTART",
         };
         if label.0 != text {
             label.0 = text.into();

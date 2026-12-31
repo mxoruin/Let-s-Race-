@@ -1,3 +1,10 @@
+## 0.1.11 • Solo pause menu
+
+- Pause over the track with a shaded backdrop, staggered menu, gold Resume sweep and live lap, progress and elapsed time.
+- Confirm restart or exit before losing a run. Open the existing native settings from pause and return without resuming.
+- Center both chevrons in the settings selectors using the same geometry as the circles.
+- Low graphics skips the sweep and ripple. Android reduced motion skips transition animations.
+
 ## 0.1.10 • Pine Ridge solo
 
 - Drive an 8.448 km circuit with streamed scenery, a matching minimap and solo progress. One lap is the default. Extra laps take longer.

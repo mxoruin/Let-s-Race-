@@ -14,4 +14,6 @@
     <color name="graphite">#25282E</color>
     <color name="flash">#544F3C</color>
     <color name="track">#48494C</color>
+    <color name="danger">#BD8585</color>
+    <color name="menu_label">#C7C7C7</color>
 </resources>

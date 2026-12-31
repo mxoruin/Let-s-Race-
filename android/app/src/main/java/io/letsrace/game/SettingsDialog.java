@@ -260,7 +260,7 @@ final class SettingsDialog extends Dialog {
         final GradientDrawable bg=box(ROW,0x0cffffff,0);
         final TextView value=text("",13,WHITE);
         final ValueAnimator flash=ValueAnimator.ofArgb(FLASH,ROW);
-        TextView prev,next;
+        View prev,next;
         SeekBar slider;
         Row(Preferences k){
             key=k;view.setGravity(Gravity.CENTER_VERTICAL);view.setPadding(px(12),0,px(12),0);
@@ -292,10 +292,34 @@ final class SettingsDialog extends Dialog {
             });
             paint(values.get(k));
         }
-        TextView arrow(int d){
-            TextView v=text(d<0?"‹":"›",22,INK);
+        View arrow(int d){
+            View v=new View(host){
+                private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+                private final Path chevron=new Path();
+                @Override protected void onDraw(Canvas canvas){
+                    float cx=getWidth()*.5f, cy=getHeight()*.5f;
+                    float radius=Math.min(px(12),Math.min(cx,cy));
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(isPressed()?GOLD:WHITE);
+                    canvas.drawCircle(cx,cy,radius,paint);
+                    float dx=d*radius*.16f, dy=radius*.30f;
+                    chevron.rewind();
+                    chevron.moveTo(cx-dx,cy-dy);
+                    chevron.lineTo(cx+dx,cy);
+                    chevron.lineTo(cx-dx,cy+dy);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(radius*.14f);
+                    paint.setStrokeCap(Paint.Cap.ROUND);
+                    paint.setStrokeJoin(Paint.Join.ROUND);
+                    paint.setColor(INK);
+                    canvas.drawPath(chevron,paint);
+                }
+                @Override protected void drawableStateChanged(){
+                    super.drawableStateChanged();
+                    invalidate();
+                }
+            };
             v.setContentDescription((d<0?"Decrease ":"Increase ")+key.label);
-            v.setBackground(new InsetDrawable(box(WHITE,0,20),px(8),px(10),px(8),px(10)));
             button(v,()->change(key,values.get(key)+d));
             return v;
         }

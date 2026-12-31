@@ -19,7 +19,17 @@ fn main() {
         };
         if !matches!(
             key.as_str(),
-            "GOLD" | "WHITE" | "PANEL" | "EDGE" | "BLACK" | "SURFACE" | "MUTED"
+            "GOLD"
+                | "WHITE"
+                | "PANEL"
+                | "EDGE"
+                | "BLACK"
+                | "SURFACE"
+                | "MUTED"
+                | "DANGER"
+                | "MENU_LABEL"
+                | "CAPTION"
+                | "STATUS"
         ) {
             continue;
         }
