@@ -141,10 +141,19 @@ fn shade(in:VertexOutput) -> vec4<f32> {
     let pos=in.world_position.xyz;
     let ray=pos-view.world_position;
     let dir=normalize(ray);
+#ifdef TRACK_STRIPS
+    let vertical=in.color.a>1.75 && in.color.a<2.25;
+    let face=select(vec3<f32>(0.,1.,0.),vec3<f32>(in.uv.x,0.,in.uv.y),vertical);
+#else
     let face=normalize(cross(dpdx(pos),dpdy(pos)));
+#endif
     let normal=select(-face,face,dot(face,dir)<0.);
     let sun=solar.xyz;
+#ifdef TRACK_STRIPS
+    let axis=select(vec3<f32>(-normal.y,0.,0.),vec3<f32>(normal.z,0.,-normal.x),vertical);
+#else
     let axis=tangent(normal);
+#endif
     let metres=vec2<f32>(dot(pos,axis),dot(pos,cross(normal,axis)));
     let du=dpdx(metres);
     let dv=dpdy(metres);
@@ -227,7 +236,11 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         let paving=tag>4.5;
         let shoulder=tag>1.25 && tag<1.75;
         let rail=tag>1.75 && tag<2.25;
+#ifdef TRACK_STRIPS
+        let foliage=false;
+#else
         let foliage=tag>2.5 && tag<3.5;
+#endif
         let layer=select(select(select(15,14,shoulder),17,paving),16,asphalt);
         let scale=select(select(select(1.,1./2.4,shoulder),1./1.6,paving),0.5,asphalt);
         let stains=noise(metres*0.134);

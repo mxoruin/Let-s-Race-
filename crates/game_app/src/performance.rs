@@ -16,13 +16,37 @@ use bevy::log::{
 // Bevy 0.16 wraps view cleanup and SurfaceTexture::present in this span.
 // Only report a value when the renderer actually emitted the span.
 pub struct PresentLayer;
-struct PresentStart(Instant);
+use bevy::render::{
+    extract_resource::{ExtractResource, ExtractResourcePlugin},
+    render_resource::Maintain,
+    renderer::RenderDevice,
+};
+use std::sync::{atomic::AtomicBool, Mutex};
+#[derive(Resource, Default, Clone, ExtractResource)]
+struct Probe(bool);
+static DEVICE: Mutex<Option<RenderDevice>> = Mutex::new(None);
+static ARMED: AtomicBool = AtomicBool::new(false);
+static PAIR: AtomicU64 = AtomicU64::new(0);
+struct PresentStart(Instant, Option<u64>);
 static PRESENT_US: AtomicU64 = AtomicU64::new(0);
 impl Layer<Registry> for PresentLayer {
     fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: Context<'_, Registry>) {
         if attrs.metadata().name() == "present_frames" {
+            // Only on a paused render snapshot. Release the lock before
+            // polling since device callbacks can themselves emit traces.
+            let queue = if ARMED.swap(false, Ordering::AcqRel) {
+                let device = DEVICE.lock().unwrap().take();
+                device.map(|device| {
+                    let t = Instant::now();
+                    let _ = device.poll(Maintain::Wait);
+                    t.elapsed().as_micros().min(u32::MAX as u128) as u64
+                })
+            } else {
+                None
+            };
             if let Some(span) = ctx.span(id) {
-                span.extensions_mut().insert(PresentStart(Instant::now()));
+                span.extensions_mut()
+                    .insert(PresentStart(Instant::now(), queue));
             }
         }
     }
@@ -30,7 +54,12 @@ impl Layer<Registry> for PresentLayer {
         if let Some(span) = ctx.span(&id) {
             if span.name() == "present_frames" {
                 if let Some(start) = span.extensions().get::<PresentStart>() {
-                    PRESENT_US.store(start.0.elapsed().as_micros() as u64 + 1, Ordering::Relaxed);
+                    let us = start.0.elapsed().as_micros() as u64 + 1;
+                    if let Some(q) = start.1 {
+                        PAIR.store((q << 32) | us.min(u32::MAX as u64), Ordering::Release);
+                    } else {
+                        PRESENT_US.store(us, Ordering::Relaxed);
+                    }
                 }
             }
         }
@@ -49,7 +78,11 @@ struct Timer {
 fn mark(mut timer: ResMut<Timer>) {
     timer.start = Some(Instant::now());
 }
-fn mark_submit(mut timer: ResMut<Timer>) {
+fn mark_submit(mut timer: ResMut<Timer>, probe: Option<Res<Probe>>, device: Res<RenderDevice>) {
+    if probe.is_some_and(|p| p.0) {
+        *DEVICE.lock().unwrap() = Some(device.clone());
+        ARMED.store(true, Ordering::Release);
+    }
     timer.start = Some(Instant::now());
 }
 fn acquired(mut timer: ResMut<Timer>) {
@@ -62,6 +95,9 @@ fn acquired(mut timer: ResMut<Timer>) {
         .min(u32::MAX as u128) as u64;
 }
 fn submitted(mut timer: ResMut<Timer>, times: Res<RenderTimes>) {
+    if ARMED.swap(false, Ordering::AcqRel) {
+        DEVICE.lock().unwrap().take();
+    }
     let submit = timer
         .start
         .take()
@@ -83,6 +119,9 @@ pub struct Summary(pub String);
 impl Plugin for FrameReport {
     fn build(&self, app: &mut App) {
         app.init_resource::<Summary>()
+            .init_resource::<Probe>()
+            .add_plugins(ExtractResourcePlugin::<Probe>::default())
+            .add_systems(Last, probe_pause.after(collect))
             .add_systems(First, start.after(settings::pace))
             .init_resource::<Start>()
             .add_systems(Last, collect.after(audio::update));
@@ -235,6 +274,71 @@ fn collect(
     samples.submit = 0.;
     samples.frame.clear();
     samples.update = 0.;
+}
+
+#[derive(Default)]
+struct Trial {
+    age: f32,
+    count: u32,
+    queue: u64,
+    present: u64,
+    done: bool,
+}
+fn probe_pause(
+    s: Res<Session>,
+    options: Res<settings::Options>,
+    time: Res<Time<Real>>,
+    window: Single<&Window>,
+    mut trial: Local<Trial>,
+    mut probe: ResMut<Probe>,
+    mut report: ResMut<Summary>,
+) {
+    if s.phase != Phase::Paused || !options.fps || !window.focused {
+        if trial.age > 0. {
+            if let Some(i) = report.0.find("\nPAUSE TEST") {
+                report.0.truncate(i);
+            }
+            *trial = Trial::default();
+            probe.0 = false;
+        }
+        return;
+    }
+    if trial.done {
+        return;
+    }
+    trial.age += time.delta_secs();
+    if trial.age < 1. {
+        return;
+    }
+    if !probe.0 {
+        PAIR.store(0, Ordering::Release);
+        probe.0 = true;
+        return;
+    }
+    let pair = PAIR.swap(0, Ordering::Acquire);
+    if pair != 0 {
+        trial.count += 1;
+        if trial.count > 3 {
+            trial.queue += pair >> 32;
+            trial.present += (pair as u32 - 1) as u64;
+        }
+    }
+    if trial.count >= 15 || trial.age > 12. {
+        trial.done = true;
+        probe.0 = false;
+        let line = if trial.count >= 15 {
+            format!(
+                "QUEUE {:.1}   PRESENT {:.1} ms",
+                trial.queue as f32 / 12000.,
+                trial.present as f32 / 12000.
+            )
+        } else {
+            "UNAVAILABLE".to_owned()
+        };
+        info!("LR_PAUSE_PROBE {line}");
+        report.0.push_str("\nPAUSE TEST   ");
+        report.0.push_str(&line);
+    }
 }
 
 fn log_passes(

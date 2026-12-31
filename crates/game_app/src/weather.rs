@@ -180,7 +180,7 @@ impl Material for Surface {
     fn specialize(
         _: &MaterialPipeline<Self>,
         descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
+        layout: &MeshVertexBufferLayoutRef,
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         if let Some(fragment) = &mut descriptor.fragment {
@@ -190,6 +190,12 @@ impl Material for Surface {
                 Layer::Course => "COURSE_SURFACE",
             };
             fragment.shader_defs.push(layer.into());
+            if key.bind_group_data == Layer::Course
+                && layout.0.contains(Mesh::ATTRIBUTE_UV_0)
+                && !layout.0.contains(Mesh::ATTRIBUTE_TANGENT)
+            {
+                fragment.shader_defs.push("TRACK_STRIPS".into());
+            }
         }
         descriptor.primitive.cull_mode = None;
         Ok(())

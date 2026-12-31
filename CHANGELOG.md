@@ -1,3 +1,9 @@
+## 0.1.45 • Circuit shading and car mesh cleanup
+
+- Bake strip normals when creating track chunks and rebuilding dented barriers. Remove 5,256 repeated BMW race triangles, 3,377 Divo and 2,254 Countach. Keep all vertices and rendering settings.
+- Pause with FPS enabled to measure queue drain and residual presentation separately. Physical phone FPS remains unverified.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.44 • Direct HDR output
 
 - Combine ACES and native HUD drawing on compatible RGBA8 sRGB surfaces. Keep full-size half-float scene rendering and the standard fallback.

@@ -15,7 +15,10 @@ parser.add_argument("--out", type=Path)
 parser.add_argument("--profile", action="store_true", help="Enable RaceProfile pass timings in Android logcat")
 parser.add_argument("--fast", action="store_true", help="Request 60 Fast without changing saved preferences")
 parser.add_argument("--compare-resolve", action="store_true", help="Compare stock and direct output on the same frozen scene")
+parser.add_argument("--probe-pause",action="store_true",help="Measure queue drain before presentation on a paused snapshot")
 args = parser.parse_args()
+if args.probe_pause and args.compare_resolve:
+    parser.error("Run pause and resolve tests separately")
 if args.compare_resolve and args.profile:
     parser.error("Pass queries perturb the comparison. Run --profile separately.")
 if not 0 <= args.seconds <= 600:
@@ -52,6 +55,7 @@ if args.apk:
     adb("install","--no-incremental","-r",str(args.apk),timeout=180)
 adb("shell","am","start","-S","-n",package+"/.RaceActivity",
     "--ez","compare_resolve",str(args.compare_resolve).lower(),
+    "--ez","probe_pause",str(args.probe_pause).lower(),
     "--ez","capture_fast",str(args.fast).lower(),
     "--ez","profile_render",str(args.profile).lower(),
     "--ei","capture_frame",str(frame),"--ei","capture_drift",str(int(args.drift)))
@@ -67,6 +71,10 @@ def ready():
 
 
 print(wait_for(ready,"Capture timed out. Check installed build and asset downloads.",180))
+if args.probe_pause:
+    def probe():
+        return next((row for row in adb("logcat","-d","--pid="+pid).splitlines() if "LR_PAUSE_PROBE" in row),None)
+    print(wait_for(probe,"Pause probe timed out",60))
 if args.compare_resolve:
     def results():
         time.sleep(3)

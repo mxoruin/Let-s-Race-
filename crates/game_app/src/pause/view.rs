@@ -286,7 +286,7 @@ fn bounds(p: Piece, l: &Layout, k: f32) -> Rect {
             let end = r - [156., 88., 0.][i];
             block(end - 66., t + 56., 66., 12.)
         }
-        Footer => block(r - 340., l.bottom - 28., 340., 28.),
+        Footer => block(r - 340., l.bottom - 40., 340., 40.),
         Dialog => d,
         Question => block(d.min.x + 2.5 * u, d.min.y + 2. * u, d.width() - 5. * u, 28.),
         Warning => block(
@@ -419,12 +419,16 @@ pub(super) fn details(
         Option<&mut BackgroundColor>,
     )>,
 ) {
-    if s.phase != Phase::Paused || (!m.is_changed() && !nav.is_changed() && !o.is_changed()) {
+    let menu_changed = m.is_changed() || nav.is_changed() || o.is_changed();
+    if s.phase != Phase::Paused || (!menu_changed && !report.is_changed()) {
         return;
     }
     let restart = m.pending == Some(Restart);
     for (Detail(p, kind), mut n, mut tr, text, fg, img, bg) in &mut q {
         let p = *p;
+        if !menu_changed && p != Footer {
+            continue;
+        }
         let alpha = reveal(p, &m, &o) * nav.pause_alpha();
         let mut c = color(p);
         let mut a = alpha;

@@ -45,6 +45,22 @@ impl Batch {
             }
         }
     }
+    // Every circuit quad is horizontal or a vertical rail. Cache its
+    // horizontal normal components once, including after a fence impact.
+    fn circuit_mesh(self) -> Mesh {
+        let mut normals = Vec::with_capacity(self.points.len());
+        for quad in self.points.chunks_exact(4) {
+            let edge = Vec3::from(quad[3]) - Vec3::from(quad[0]);
+            let n = if quad[1][1] == quad[0][1] {
+                [0., 0.]
+            } else {
+                Vec2::new(-edge.z, edge.x).normalize_or_zero().to_array()
+            };
+            normals.extend([n; 4]);
+        }
+        self.mesh()
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, normals)
+    }
     fn mesh(self) -> Mesh {
         let indices = if self.points.len() <= 65536 {
             Indices::U16(self.indices.into_iter().map(|i| i as u16).collect())
@@ -76,7 +92,7 @@ fn section(index: i32, detail: usize, rails: &game_core::Rails) -> Section {
     let mut props = Props::default();
     let mut mounted = Props::default();
     (
-        circuit(detail, index, rails, Some(&mut props), &mut mounted).mesh(),
+        circuit(detail, index, rails, Some(&mut props), &mut mounted).circuit_mesh(),
         cliffs::side(index).map(|side| cliffs::mesh(index, side, detail)),
         props,
         mounted,
@@ -165,7 +181,8 @@ pub fn refresh(
                 if current != *revision {
                     // A fence impact changes the road batch only. Keep the cliff child.
                     let mut mounted = Props::default();
-                    let road = circuit(*detail, *index, &s.rails, None, &mut mounted).mesh();
+                    let road =
+                        circuit(*detail, *index, &s.rails, None, &mut mounted).circuit_mesh();
                     library.recycle(old.0);
                     let group = library.spawn(
                         &mut commands,

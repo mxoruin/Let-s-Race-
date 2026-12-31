@@ -36,8 +36,9 @@ fn snapshot(
         return;
     };
     // Live performance numbers cannot be part of a deterministic still.
-    if options.fps {
-        options.fps = false;
+    let testing = capture.settled == 32 && session.phase == Phase::Paused;
+    if options.fps != testing {
+        options.fps = testing;
     }
     if capture.settled == 0 {
         if session.preparing
@@ -83,6 +84,10 @@ fn snapshot(
     if capture.settled < 32 {
         capture.settled += 1;
         if capture.settled == 32 {
+            if settings::activity_int("probePause") == 1 {
+                session.phase = Phase::Paused;
+                options.fps = true;
+            }
             info!(
                 "LR_CAPTURE_READY frame={frame} meters={:.1} imported={}",
                 session.car.meters, session.imported

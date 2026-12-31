@@ -1,5 +1,11 @@
 # Let's Race
 
+### Race rendering checks in 0.1.45
+
+Run `cargo run -p garage_model --example inspect -- path/to/*.glb` with the downloaded models named by asset ID. The race loader removes repeat faces sharing the same three vertex IDs after clustering. BMW went from 45,363 to 40,107 triangles, Divo from 38,568 to 35,191 and Countach from 24,476 to 22,222. All three kept their previous vertex counts. Circuit strips now carry their horizontal normal components in UV0. Rebuilding bent rails refreshes this data.
+
+With FPS enabled, pause for a few seconds. After a second the renderer waits for submitted GPU work before presentation, discards three warm-up samples and averages twelve pairs. QUEUE includes pending work and driver synchronization. PRESENT includes view cleanup and presentation after the wait. This changes scheduling and includes the pause UI. Use the driving frame time and p95 to judge actual gameplay. Run `python3 scripts/capture.py --seconds 12 --probe-pause --out dist/probe.png` for a repeatable paused test.
+
 Android circuit racer with offline play. The connected preview downloads the BMW M4 Widebody, Lamborghini Countach and Bugatti Divo on first launch (about 49 MB). Swipe to orbit, choose a paint finish and start a time trial at Pine Ridge. See [the full product plan](docs/PRD.md) for future milestones.
 
 ## Play the preview
@@ -91,6 +97,17 @@ The Android build bakes seven periodic height fields into one linear RGBA8 textu
 Material order is brick, concrete, coated metal, asphalt, glass, paving and automotive paint. Brick modules measure 220 × 75 mm including mortar. The 2.1 m shop entrance spans 28 courses or 5.25 paving modules of 400 mm. The build tests check periodic heights, scale and linear colour limits. Vehicle wear and seams use local coordinates shared across car models. These approximate panel locations can differ from individual imported bodywork.
 
 ### Native graphics comparisons
+
+The 0.1.45 repeat on the same emulator, size and tick produced the following results. The direct mean moved from 188.48 to 187.85 ms, within run-to-run variation. There is no demonstrated phone speedup. The normalized RGB RMSE against the previous direct frame was 0.00366, with visible differences confined to rail shading in the amplified comparison.
+
+| Block | Path | Mean ms | P95 ms |
+|---|---|---:|---:|
+| 0 | Standard | 192.77 | 214.47 |
+| 1 | Direct | 187.31 | 208.92 |
+| 2 | Direct | 190.39 | 217.13 |
+| 3 | Standard | 196.88 | 216.13 |
+| 4 | Standard | 189.12 | 206.37 |
+| 5 | Direct | 185.86 | 209.25 |
 
 The 0.1.44 Android 14 emulator run used Lavapipe software rendering at 1200×540 and tick 720 (500.3 m). Below are raw engine timings in ms, with 40 measured frames per block. Stock block 3 had a large tail spike. This sample cannot predict physical phone performance.
 

@@ -248,7 +248,32 @@ pub fn load(path: &Path, id: &str) -> Option<Model> {
         return None;
     }
     if !race.indices.is_empty() {
+        remove_repeated_faces(&mut race.indices);
         out.race = Some(Box::new(race));
     }
     Some(out)
+}
+
+// Position clustering can collapse several faces onto the exact same
+// three vertices. The car is opaque and two-sided. Preserve draw order
+// and the last winding for equal depth, including after dents.
+fn remove_repeated_faces(indices: &mut Vec<u32>) {
+    let mut seen = std::collections::HashSet::new();
+    let mut dst = indices.len();
+    for src in (0..indices.len()).step_by(3).rev() {
+        let mut key = [indices[src], indices[src + 1], indices[src + 2]];
+        key.sort_unstable();
+        if seen.insert(key) {
+            dst -= 3;
+            indices.copy_within(src..src + 3, dst);
+        }
+    }
+    indices.drain(..dst);
+}
+
+#[test]
+fn retain_final_winding_and_distinct_vertex_ids() {
+    let mut ids = vec![1, 2, 3, 4, 2, 3, 3, 1, 2, 2, 1, 3];
+    remove_repeated_faces(&mut ids);
+    assert_eq!(ids, [4, 2, 3, 2, 1, 3]);
 }
