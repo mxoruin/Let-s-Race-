@@ -76,6 +76,12 @@ Keep the device, display refresh rate, graphics preset, camera and car fixed bet
 
 [Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) by Greg Zaal and Jarod Guest, Poly Haven, CC0. The source panorama is stored at `public/dusk.hdr`. Cargo decodes the Radiance file and bakes a sky map, three GGX reflection levels and cosine-weighted diffuse lighting. The brightest sky pixel sets the sun elevation and tint. The panorama and light rotate together to face the starting straight. A local light-strip probe remains active indoors. The scene writes linear RGBA16Float. Bevy applies ACES Fitted once in the camera pass before the native HUD.
 
+### Drift handling
+
+The arcade model separates vehicle yaw and momentum. Steering and rear lock update twice per 60 Hz simulation tick. The handbrake releases rear grip progressively. Countersteer or ease off power to recover. Steering assist damps yaw without reading the course direction. The chase camera trails the body during slides and widens with speed. Tyre tracks and spray share one optional instanced draw with a fixed 40-tick history.
+
+Run `python3 scripts/capture.py --seconds 3 --drift --out dist/drift.png` to replay a right-hand slide. The optional capture input is confined to the replay driver.
+
 ### Surface maps
 
 The Android build bakes seven periodic height fields into one linear RGBA8 texture array. Each material uses two adjacent layers. The first stores albedo and height. The second stores tangent normal XY, roughness and ambient occlusion. Nine mip levels and an 8× anisotropic sampler cover oblique surfaces. The array occupies 4,893,336 bytes before GPU alignment.

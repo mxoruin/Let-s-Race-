@@ -91,6 +91,7 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
     public int profileRender(){return getIntent().getBooleanExtra("profile_render",false) || getSharedPreferences("lr-settings-v1",MODE_PRIVATE).getInt("FPS",0)==2?1:0;}
     public int surfaceSize(){ return surface; }
     public int captureTick(){return getIntent().getIntExtra("capture_frame",-1)+1;}
+    public int captureDrift(){return getIntent().getIntExtra("capture_drift",0);}
     public int captureReady(){return captureReady?1:0;}
     private volatile boolean captureReady;
     public int displayHz(){return Math.round(getWindowManager().getDefaultDisplay().getRefreshRate());}

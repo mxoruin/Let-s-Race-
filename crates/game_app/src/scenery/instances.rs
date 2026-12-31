@@ -254,39 +254,50 @@ impl Shape {
             }
             Shape::Sakura => {
                 b.block([0., 1.6, 0.], [0.31, 3.8, 0.31], 0x392c22);
-                let angle = 0.;
-                let size = 1.;
-                for k in 0..3 {
-                    let a = angle + k as f32 * 2.35;
-                    let spread = if k == 2 { 0.35 } else { 1.28 };
-                    let center = base
-                        + Vec3::new(
-                            a.cos() * spread * size,
-                            3.55 + k as f32 * 0.72,
-                            a.sin() * spread * size,
+                // Stagger blossom clusters around a branching crown. All trees
+                // reuse this mesh and rotate with their seeded instance transform.
+                for k in 0..22 {
+                    let a = k as f32 * 2.39996;
+                    let level = k as f32 / 21.;
+                    let spread = 1.94 * (1. - level * level).sqrt();
+                    let center = Vec3::new(
+                        a.cos() * spread,
+                        3.55 + level * 2.25 + 0.32 * (a * 3.1).sin(),
+                        a.sin() * spread,
+                    );
+                    let radius = 1.04 + 0.27 * (a * 2.3).cos();
+                    if k < 9 {
+                        let root = Vec3::Y * (1.9 + level);
+                        let side = Vec3::new(-a.sin(), 0., a.cos()) * 0.095;
+                        b.face(
+                            [
+                                root - side,
+                                root + side,
+                                center + side * 0.3,
+                                center - side * 0.3,
+                            ],
+                            0x513328,
+                            0.74,
                         );
-                    let radius = size * (1.9 + k as f32 * 0.1);
-                    let top = center + Vec3::Y * radius * 0.76;
-                    let bottom = center - Vec3::Y * radius * 0.65;
-                    let point = |j: i32| {
-                        let theta = a + (j % 5) as f32 * TAU / 5.;
+                    }
+                    let ring = |i: i32, y: f32| {
+                        let t = a + (i % 7) as f32 * TAU / 7. + y * 0.43;
                         center
-                            + Vec3::new(theta.cos(), 0.12 * (theta * 3.).sin(), theta.sin())
+                            + Vec3::new(t.cos(), y + 0.11 * (t * 3.).sin(), t.sin())
                                 * radius
+                                * (1. + 0.12 * (t * 5.).cos())
                     };
-                    for j in 0..5 {
-                        let u = point(j);
-                        let v = point(j + 1);
-                        b.face(
-                            [u, v, top, top],
-                            [0xef94ac, 0xffbbca, 0xffdae0][k],
-                            0.87 + 0.12 * (a + j as f32).sin(),
-                        );
-                        b.face(
-                            [v, u, bottom, bottom],
-                            [0xba5979, 0xdc7997, 0xf299ae][k],
-                            0.77,
-                        );
+                    let top = center + Vec3::Y * radius * 0.81;
+                    let bottom = center - Vec3::Y * radius * 0.72;
+                    for i in 0..7 {
+                        let u = ring(i, 0.28);
+                        let v = ring(i + 1, 0.28);
+                        let l = ring(i, -0.23);
+                        let r = ring(i + 1, -0.23);
+                        let glow = 0.73 + level * 0.26 + 0.11 * (a + i as f32).sin();
+                        b.face([u, v, top, top], 0xffc7cf, glow);
+                        b.face([l, r, v, u], 0xf292ad, glow);
+                        b.face([r, l, bottom, bottom], 0xb55274, glow * 0.74);
                     }
                 }
             }
@@ -299,18 +310,21 @@ impl Shape {
                     _ => [0x254828, 0x385c30, 0x50703c],
                 };
 
-                for k in 0..3 {
-                    let center = base + Vec3::Y * (1.55 + height * k as f32 * 0.21);
-                    let top = center + Vec3::Y * (height * 0.54);
-                    let radius = height * (0.25 - k as f32 * 0.045);
+                for k in 0..7 {
+                    let center = base + Vec3::Y * (1.55 + k as f32);
+                    let top = center + Vec3::Y * 2.8;
+                    let radius = height * (0.25 - k as f32 * 0.028);
                     let point = |j: i32| {
-                        let a = j as f32 * TAU / 6.;
-                        center + Vec3::new(a.cos(), 0., a.sin()) * radius
+                        let a = (j % 18) as f32 * TAU / 18. + k as f32 * 0.69;
+                        let spread = if j % 2 == 0 { 1. } else { 0.62 };
+                        center
+                            + Vec3::new(a.cos() * spread, 0.22 * (5. * a).sin(), a.sin() * spread)
+                                * radius
                     };
-                    for j in 0..6 {
+                    for j in 0..18 {
                         b.face(
                             [point(j), point(j + 1), top, top],
-                            canopy[k],
+                            canopy[k / 3],
                             0.55 + 0.42 * (j as f32).sin(),
                         );
                     }

@@ -57,6 +57,9 @@ struct Output {
     let rust=select(0.,(1.-smoothstep(0.,0.22,1.-down))*smoothstep(0.77,0.82,streak)*0.43,in.finish.w>0.5 && in.finish.y>0.1);
     albedo=mix(albedo,vec3<f32>(0.22,0.064,0.018),rust);
     albedo=min(vec3<f32>(0.8),albedo*(1.-dirt)*(0.78+0.36*stain+0.055*in.finish.y));
+    // Recesses catch less warm skylight beneath projecting ledges.
+    let recess=1.-0.26*(1.-smoothstep(0.,0.105,1.-down))*in.finish.w;
+    albedo*=recess;
     let rough=clamp(detail.z+dirt*0.35+rust*0.3,0.05,1.);
     let f0=mix(vec3<f32>(0.04),albedo,metal);
     let sky=vec3<f32>(0.53,0.62,0.77)*(0.72+n.y*0.25+0.28*smoothstep(0.,22.,p.y));
@@ -68,4 +71,38 @@ struct Output {
     let emission=in.color.rgb*in.color.w+vec3<f32>(1.6,1.22,0.74)*in.normal.w;
     let haze=1.-exp(-0.0055*max(length(in.ray)-18.,0.));
     return vec4<f32>(mix(diffuse+gloss+emission,vec3<f32>(0.39,0.33,0.31),haze),1.);
+}
+
+struct Trail {
+    @builtin(position) position:vec4<f32>,
+    @location(0) uv:vec2<f32>,
+    @location(1) params:vec4<f32>,
+}
+@vertex fn trail_vertex(@builtin(vertex_index) i:u32,@location(0) ends:vec4<f32>,@location(1) params:vec4<f32>)->Trail{
+    let corners=array<vec2<f32>,6>(vec2<f32>(-1.,-1.),vec2<f32>(1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,1.));
+    let uv=corners[i];
+    var pos:vec3<f32>;
+    if params.y>0. {
+        let look=normalize(camera.eye.xz-ends.xy);
+        let p=ends.xy+vec2<f32>(look.y,-look.x)*uv.x*params.x;
+        pos=vec3<f32>(p.x,params.y*(1.+uv.y),p.y);
+    }else{
+        let d=normalize(ends.zw-ends.xy);
+        let p=mix(ends.xy,ends.zw,uv.y*0.5+0.5)+vec2<f32>(d.y,-d.x)*uv.x*params.x+d*uv.y*0.016;
+        pos=vec3<f32>(p.x,0.012,p.y);
+    }
+    var out:Trail;
+    out.position=camera.clip*vec4<f32>(pos,1.);
+    out.uv=uv;
+    out.params=params;
+    return out;
+}
+@fragment fn trail_fragment(in:Trail)->@location(0) vec4<f32>{
+    if in.params.y==0. {
+        let grooves=0.82+0.18*cos(in.uv.x*19.);
+        return vec4<f32>(0.009,0.009,0.013,in.params.z*grooves*(1.-smoothstep(0.7,1.,abs(in.uv.x))));
+    }
+    let dust=textureSampleLevel(maps,filtering,in.uv*0.28+in.params.w,2,1.).a;
+    let falloff=1.-smoothstep(0.,1.,dot(in.uv,in.uv));
+    return vec4<f32>(0.57,0.59,0.64,falloff*in.params.z*dust);
 }

@@ -51,15 +51,12 @@ impl Rails {
     }
 }
 impl Car {
-    pub(super) fn travel(&mut self, input: Drive, dt: f32, mut rails: Option<&mut Rails>) {
+    pub(super) fn travel(&mut self, dt: f32, mut rails: Option<&mut Rails>) {
         let v = self.speed;
         let old = heading(self.meters);
         let slope = (heading(self.meters + 1.) - heading(self.meters - 1.)) * 0.5;
-        // Steering assist damps sensitivity at speed. It never follows the course.
-        let grip = if input.handbrake { 1.45 } else { 1. };
-        let rate = (v * 0.084).clamp(-1.36, 1.36) * grip / (1. + input.assist * v.abs() * 0.008);
-        self.angle -= input.steer * rate * dt;
-        let (sin, cos) = self.angle.sin_cos();
+        // Project momentum on the road frame independently of chassis yaw.
+        let (sin, cos) = (self.angle + self.slip).sin_cos();
         self.lateral = -v * sin + self.rebound;
         self.rebound *= 0.91;
         self.meters += dt * v * cos / (1. + slope * self.lane).max(0.65);
@@ -108,6 +105,9 @@ impl Car {
                 // A head-on hit needs steering or reverse to recover.
                 self.rebound = -side * (normal * 0.68).min(11.);
                 self.speed *= cos * cos * 0.80;
+                self.slip *= 0.25;
+                self.yaw_rate *= 0.3;
+                self.rear_lock = 0.;
                 if normal > 0.6 * v.abs() {
                     self.speed = 0.;
                 }

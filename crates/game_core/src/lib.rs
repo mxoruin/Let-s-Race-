@@ -1,4 +1,5 @@
 //! Pine Ridge. Positions are integrated once at two metre intervals.
+mod handling;
 pub mod layout;
 mod rail;
 pub use rail::Rails;
@@ -90,6 +91,14 @@ pub struct Car {
     pub meters: f32,
     pub seconds: f32,
     pub lateral: f32,
+    /// Velocity heading minus body heading, radians. Positive on right-hand slides.
+    pub slip: f32,
+    pub yaw_rate: f32,
+    pub rear_lock: f32,
+    pub skid: f32,
+    pub lean: f32,
+    pub pitch: f32,
+    pub trail: f32,
     pub angle: f32,
     pub hit: f32,
     pub rebound: f32,
@@ -160,6 +169,7 @@ impl Car {
         } else {
             input.brake
         };
+        let before = self.speed;
         let mut force = if powered && self.gear != 0 && kph < limit {
             if reverse {
                 -5. * throttle
@@ -169,6 +179,7 @@ impl Car {
         } else {
             0.
         };
+        force *= 1. - 0.55 * self.skid;
         force -= 0.003 * self.speed * self.speed.abs();
         self.speed += force * dt;
         let drag = if braking {
@@ -179,7 +190,9 @@ impl Car {
             0.
         };
         self.speed = self.speed.signum()
-            * (self.speed.abs() - dt * (drag + if input.handbrake { 15. } else { 0. })).max(0.);
+            * (self.speed.abs()
+                - dt * (drag + if input.handbrake { 13. } else { 0. } + 4.5 * self.slip.abs()))
+            .max(0.);
         let target = if self.gear == 0 {
             if input.gas {
                 6300.
@@ -190,7 +203,8 @@ impl Car {
             850. + 6550. * (kph / limit).min(1.)
         };
         self.rpm += (target - self.rpm) * 0.18;
-        self.travel(input, dt, rails);
+        self.handling(input, dt, (self.speed - before) / dt);
+        self.travel(dt, rails);
         self.seconds += dt;
     }
 }

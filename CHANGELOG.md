@@ -1,3 +1,9 @@
+## 0.1.37 • Drift handling and chase camera
+
+- Rear slip, progressive handbrake lock, countersteer recovery and speed-sensitive camera motion. Steer into a bend, tap the handbrake and steer back to catch the slide.
+- Slip-driven tyre audio, batched skid marks and spray, new tree crowns and chassis contact shadows.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.36 • Surface weathering
 
 - Broke up tiled cracks and stains across asphalt and concrete while keeping paving modules straight.

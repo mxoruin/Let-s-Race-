@@ -240,6 +240,10 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         var rough=detail.z;
         color=select(min(color*tile.rgb*1.45,vec3<f32>(0.8)),tile.rgb,asphalt || shoulder || paving);
         color*=detail.a*(0.86+0.14*stains);
+        if foliage {
+            let leaves=noise(pos.xz*4.+pos.y*3.);
+            color*=0.58+0.75*leaves;
+        }
         if rail{
             let streak=noise(metres*vec2<f32>(4.,0.67));
             let rust=smoothstep(0.52,0.88,streak)*(1.-smoothstep(0.,0.38,1.-fract(pos.y/0.24)));
@@ -292,6 +296,19 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         color*=vec3<f32>(0.13)+ambient*1.05+direct*1.25+head;
 #endif
         color+=head*0.038;
+#ifdef COURSE_SURFACE
+#ifndef VERTEX_TANGENTS
+        // Soft tyre and chassis contact, independent of sun cascade resolution.
+        let local=pos.xz-scene.lamps.xy;
+        if dot(local,local)<10. && pos.y<0.03 {
+            let f=scene.lamps.zw;
+            let q=abs(vec2<f32>(dot(local,vec2<f32>(-f.y,f.x)),dot(local,f)));
+            let body=1.-smoothstep(0.74,1.22,max(q.x/1.1,q.y/2.34));
+            let tyre=1.-smoothstep(0.11,0.4,length(q-vec2<f32>(0.87,1.37)));
+            color*=1.-max(0.78*body,0.96*tyre);
+        }
+#endif
+#endif
         let fog=1.-exp(-0.008*max(0.,length(ray)-9.));
         color=mix(color,haze,fog);
     }

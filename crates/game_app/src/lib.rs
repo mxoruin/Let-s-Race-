@@ -8,6 +8,7 @@ mod scenery;
 mod settings;
 mod theme;
 mod transitions;
+mod tyre_fx;
 mod ui;
 mod victory;
 mod visuals;
@@ -27,6 +28,7 @@ enum Phase {
 #[derive(Resource, Default)]
 struct Session {
     car: Car,
+    tracks: tyre_fx::Tracks,
     rails: game_core::Rails,
     controls: Drive,
     phase: Phase,
@@ -156,8 +158,11 @@ fn simulate(
     }
     let input = session.controls;
     let distance = session.laps as f32 * LENGTH;
-    let Session { car, rails, .. } = &mut *session;
+    let Session {
+        car, rails, tracks, ..
+    } = &mut *session;
     car.drive(input, distance, Some(rails));
+    tracks.record(car);
 }
 
 fn follow(
@@ -174,10 +179,24 @@ fn follow(
     let pivot = Vec3::new(x, 0., z);
     let rot = Quat::from_rotation_y(yaw + s.car.angle);
     vehicle.translation = pivot;
-    vehicle.rotation = rot;
+    let pace = (s.car.speed.max(0.) / 62.).clamp(0., 1.);
+    let chase = s.camera == 0;
+    let active = matches!(s.phase, Phase::Driving | Phase::Paused);
+    vehicle.rotation = if active {
+        rot * Quat::from_rotation_x(s.car.pitch * 0.022) * Quat::from_rotation_z(s.car.lean * 0.032)
+    } else {
+        rot
+    };
+    let boom = if active && chase {
+        rot * Quat::from_rotation_y(s.car.trail)
+    } else {
+        rot
+    };
     let racing = matches!(s.phase, Phase::Driving | Phase::Paused);
     let fov = if racing {
-        options.fov.to_radians()
+        (options.fov + pace * pace * if chase { 10. } else { 4. })
+            .min(98.)
+            .to_radians()
     } else {
         std::f32::consts::FRAC_PI_4
     } / (1. + nav.zoom);
@@ -192,7 +211,14 @@ fn follow(
         Phase::Finish => (Vec3::new(4.5, 2., 5.), Vec3::Y * 0.5),
         _ if s.camera == 1 => (Vec3::new(0., 1.16, -1.45), Vec3::new(0., 0.88, -9.)),
         _ if s.camera == 2 => (Vec3::new(0., 0.6, -2.36), Vec3::new(0., 0.62, -9.)),
-        _ => (Vec3::new(0., 3.65, 9.5), Vec3::new(0., 0.95, -4.)),
+        _ => (
+            Vec3::new(
+                0.,
+                2.48 - 0.64 * pace - 0.09 * s.car.pitch,
+                7.15 + 0.38 * pace,
+            ),
+            Vec3::new(0., 0.78, -3.6 - pace * 1.6),
+        ),
     };
     let (eye, target) = if racing {
         let b = blend.get_or_insert((eye, target, s.camera, 1., eye, target));
@@ -217,13 +243,19 @@ fn follow(
         }
     }
     let pan = rot * Vec3::new(-nav.offset.x * 7., -nav.offset.y * 4., 0.);
-    let mut camera_offset = rot * eye + pan;
+    let mut camera_offset = boom * eye + pan;
     // Keep the chase camera on the track side of the guardrail.
     let right = Quat::from_rotation_y(yaw) * Vec3::X;
     let lane = s.car.lane + camera_offset.dot(right);
     if eye.z > 2. && s.phase != Phase::Grid {
         camera_offset += right * (lane.clamp(-9.4, 9.4) - lane);
     }
-    **cam = Transform::from_translation(pivot + camera_offset)
-        .looking_at(pivot + rot * target + pan, Vec3::Y);
+    **cam = Transform::from_translation(pivot + camera_offset).looking_at(
+        pivot + boom * target + pan,
+        if active && chase {
+            boom * Vec3::new(0.026 * s.car.lean, 1., 0.).normalize()
+        } else {
+            Vec3::Y
+        },
+    );
 }

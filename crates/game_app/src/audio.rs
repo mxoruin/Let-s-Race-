@@ -15,7 +15,7 @@ fn noise(p: Vec2) -> f32 {
     let row = |v| hash(c + v) * (1. - t.x) + hash(c + v + Vec2::X) * t.x;
     row(Vec2::ZERO) * (1. - t.y) + row(Vec2::Y) * t.y
 }
-fn water(d: f32, lane: f32) -> f32 {
+pub(crate) fn water(d: f32, lane: f32) -> f32 {
     let (x, z, _) = course(d, lane);
     let p = Vec2::new(x, z);
     ((noise(p * 0.39) * 0.76 + noise(p * 2.7) * 0.24 - 0.51) / 0.18).clamp(0., 1.)
@@ -43,12 +43,7 @@ pub fn update(s: Res<Session>, mut last: Local<Option<i32>>, mut orbit: Local<f3
         | ((c.speed.abs() * 3.6).round() as i32) << 2
         | ((s.controls.gas as i32) << 10)
         | ((s.controls.brake as i32) << 11)
-        | (((if s.controls.handbrake {
-            31.
-        } else {
-            (c.lateral.abs() * 2.).min(31.)
-        }) as i32)
-            << 12)
+        | (((c.skid * 24.).round() as i32) << 12)
         | (((wet * 15.) as i32) << 17)
         | (((c.lane.abs() > 6.2) as i32) << 21)
         | (((c.meters.max(0.) / LENGTH) as i32) << 22)

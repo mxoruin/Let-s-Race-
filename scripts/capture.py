@@ -7,6 +7,7 @@ import time
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--seconds", type=float, default=0)
+parser.add_argument("--drift",action="store_true",help="Apply a 350 ms right-hand drift entry before the selected frame")
 parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL","emulator-5554"))
 parser.add_argument("--avd", help="Boot this AVD headlessly if the selected emulator is offline")
 parser.add_argument("--apk", type=Path, help="Install or update the preview before capture")
@@ -45,7 +46,7 @@ wait_for(lambda: adb("shell","getprop","sys.boot_completed")=="1","Android boot 
 if args.apk:
     adb("install","--no-incremental","-r",str(args.apk),timeout=180)
 adb("shell","am","start","-S","-n",package+"/.RaceActivity",
-    "--ei","capture_frame",str(frame))
+    "--ei","capture_frame",str(frame),"--ei","capture_drift",str(int(args.drift)))
 pid = wait_for(lambda: adb("shell","pidof "+package+" || true"),"Game did not start",20)
 
 
@@ -63,6 +64,13 @@ previous = None
 
 def stable_png():
     global previous
+    windows = adb("shell", "dumpsys", "window", "windows")
+    focus = [line for line in windows.splitlines() if "mCurrentFocus=" in line]
+    if not focus:
+        focus = adb("shell", "dumpsys window | grep mCurrentFocus || true").splitlines()
+    if not any(package + "/" in line for line in focus):
+        previous = None
+        return None
     image = adb("exec-out","screencap","-p",raw=True)
     if image.startswith(b"\x89PNG") and image == previous:
         return image

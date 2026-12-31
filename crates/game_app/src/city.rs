@@ -38,6 +38,9 @@ impl Plugin for Avenue {
             .add_plugins(ExtractResourcePlugin::<VisibleCity>::default())
             .add_systems(Startup, prepare)
             .add_systems(Update, stream);
+        app.init_resource::<tyre_fx::Spray>()
+            .add_plugins(ExtractResourcePlugin::<tyre_fx::Spray>::default())
+            .add_systems(PostUpdate, tyre_fx::collect);
         render::install(app);
     }
 }

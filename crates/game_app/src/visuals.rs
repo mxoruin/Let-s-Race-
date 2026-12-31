@@ -50,15 +50,18 @@ fn snapshot(
         session.camera = options.camera as usize;
         session.laps = options.laps;
         let finish = options.laps as f32 * LENGTH;
-        let Session { car, rails, .. } = &mut *session;
+        let drift = settings::activity_int("captureDrift") != 0;
+        let Session {
+            car, rails, tracks, ..
+        } = &mut *session;
         // Same driver as the game_core solo-run test. This is a one-shot replay,
         // never steering assistance during interactive gameplay.
-        for _ in 0..frame {
+        for tick in 0..frame {
             let aim = game_core::heading(car.meters + 10.) - game_core::heading(car.meters);
             let sharp = (game_core::heading(car.meters + 60.) - game_core::heading(car.meters))
                 .abs()
                 > 0.86;
-            let input = Drive {
+            let mut input = Drive {
                 steer: ((car.angle - aim - car.lane * 0.02) * 4.5).clamp(-1., 1.),
                 gas: !sharp || car.speed < 37.,
                 brake: sharp && car.speed > 40.,
@@ -66,7 +69,12 @@ fn snapshot(
                 throttle: 1.,
                 ..default()
             };
+            if drift && tick + 21 >= frame {
+                input.handbrake = true;
+                input.steer = 0.82;
+            }
             car.drive(input, finish, Some(rails));
+            tracks.record(car);
             if car.meters >= finish {
                 break;
             }

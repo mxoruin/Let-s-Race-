@@ -35,6 +35,8 @@ pub(super) fn install(app: &mut App) {
 #[derive(Resource)]
 struct CityGpu {
     pipeline: CachedRenderPipelineId,
+    tyre_pipeline: CachedRenderPipelineId,
+    tyre_buffer: Buffer,
     vertices: Buffer,
     indices: Buffer,
     ranges: Vec<Range<u32>>,
@@ -139,7 +141,7 @@ impl CityGpu {
                 },
             ],
         );
-        let pipeline = cache.queue_render_pipeline(RenderPipelineDescriptor {
+        let mut descriptor = RenderPipelineDescriptor {
             label: Some("avenue".into()),
             layout: vec![layout],
             push_constant_ranges: vec![],
@@ -175,9 +177,31 @@ impl CityGpu {
                 })],
             }),
             zero_initialize_workgroup_memory: false,
+        };
+        let pipeline = cache.queue_render_pipeline(descriptor.clone());
+        descriptor.label = Some("tyre trails".into());
+        descriptor.vertex.entry_point = "trail_vertex".into();
+        descriptor.vertex.buffers = vec![stream_layout(0, 2, VertexStepMode::Instance)];
+        descriptor.primitive.cull_mode = None;
+        descriptor
+            .depth_stencil
+            .as_mut()
+            .unwrap()
+            .depth_write_enabled = false;
+        let frag = descriptor.fragment.as_mut().unwrap();
+        frag.entry_point = "trail_fragment".into();
+        frag.targets[0].as_mut().unwrap().blend = Some(BlendState::ALPHA_BLENDING);
+        let tyre_pipeline = cache.queue_render_pipeline(descriptor);
+        let tyre_buffer = device.create_buffer(&BufferDescriptor {
+            label: Some("tyre samples"),
+            size: (tyre_fx::CAP * 32) as u64,
+            usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         Self {
             pipeline,
+            tyre_pipeline,
+            tyre_buffer,
             vertices,
             indices,
             ranges,
@@ -302,6 +326,25 @@ impl ViewNode for AvenueNode {
             pass.draw_indexed(mesh.clone(), 0, instances.clone());
             copies += instances.len();
             calls += 1;
+        }
+        if let Some(fx) = world
+            .get_resource::<tyre_fx::Spray>()
+            .filter(|fx| fx.count > 0)
+        {
+            if let Some(trails) = world
+                .resource::<PipelineCache>()
+                .get_render_pipeline(gpu.tyre_pipeline)
+            {
+                world.resource::<RenderQueue>().write_buffer(
+                    &gpu.tyre_buffer,
+                    0,
+                    bytemuck::cast_slice(&fx.data[..fx.count]),
+                );
+                pass.set_render_pipeline(trails);
+                pass.set_bind_group(0, &gpu.bind, &[]);
+                pass.set_vertex_buffer(0, gpu.tyre_buffer.slice(..));
+                pass.draw(0..6, 0..fx.count as u32);
+            }
         }
         if gpu.stats.swap(false, Ordering::Relaxed) {
             info!("CityDraw copies={copies} calls={calls}");
