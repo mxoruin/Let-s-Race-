@@ -71,7 +71,7 @@ fn main() {
             Update,
             (
                 follow,
-                (fleet::load, scenery::refresh, scenery::prefetch).chain(),
+                (fleet::load, scenery::prefetch, scenery::refresh).chain(),
             ),
         )
         .add_systems(First, settings::pace.before(bevy::time::TimeSystem))

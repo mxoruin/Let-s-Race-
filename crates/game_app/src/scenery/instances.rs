@@ -8,11 +8,12 @@ pub(super) enum Shape {
     Box(u32),
     Checker,
     Pine(i32),
+    Distant(i32),
     Sakura,
     Countdown(i32),
     Chevron(bool),
 }
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Props(pub Vec<(Shape, Transform)>);
 impl Props {
     pub fn place(&mut self, shape: Shape, pos: Vec3, scale: Vec3, yaw: f32) {
@@ -31,8 +32,40 @@ impl Props {
 pub(crate) struct Library {
     handles: HashMap<Shape, (Handle<Mesh>, Aabb)>,
     garage: Option<Entity>,
+    slots: HashMap<Entity, Vec<(Entity, Shape)>>,
+    free: Vec<Entity>,
 }
 impl Library {
+    pub(super) fn recycle(&mut self, group: Entity) {
+        self.free.push(group);
+    }
+    pub(super) fn forget(&mut self, group: Entity) {
+        self.slots.remove(&group);
+    }
+    pub(super) fn lod(
+        &mut self,
+        commands: &mut Commands,
+        meshes: &mut Assets<Mesh>,
+        group: Entity,
+        far: bool,
+    ) {
+        for &(entity, original) in &self.slots[&group] {
+            let distant = match original {
+                Shape::Pine(sector) => Shape::Distant(sector),
+                Shape::Sakura => Shape::Distant(3),
+                _ => continue,
+            };
+            let key = if far { distant } else { original };
+            let (handle, bounds) = self.handles.entry(key).or_insert_with(|| {
+                let mesh = key.mesh();
+                let bounds = mesh.compute_aabb().unwrap();
+                (meshes.add(mesh), bounds)
+            });
+            commands
+                .entity(entity)
+                .insert((Mesh3d(handle.clone()), *bounds));
+        }
+    }
     pub(super) fn spawn(
         &mut self,
         commands: &mut Commands,
@@ -42,14 +75,18 @@ impl Library {
         parent: Entity,
         garage: bool,
     ) -> Entity {
-        let group = commands
-            .spawn((Transform::default(), Visibility::Inherited, ChildOf(parent)))
-            .id();
+        let group = self.free.pop().unwrap_or_else(|| {
+            commands
+                .spawn((Transform::default(), Visibility::Inherited, ChildOf(parent)))
+                .id()
+        });
+        let mut slots = self.slots.remove(&group).unwrap_or_default();
+        let count = props.0.len();
         if garage {
             self.garage = Some(group);
         }
         let mut walls = [None; 5];
-        for (shape, transform) in props.0 {
+        for (i, (shape, transform)) in props.0.into_iter().enumerate() {
             // Separate the four garage walls and the centre bay for group visibility.
             let area = if garage {
                 let p = transform.translation;
@@ -79,16 +116,34 @@ impl Library {
                 let bounds = mesh.compute_aabb().expect("nonempty prop");
                 (meshes.add(mesh), bounds)
             });
-            let mut e = commands.spawn((
+            let id = if i < slots.len() {
+                slots[i].1 = shape;
+                slots[i].0
+            } else {
+                let id = commands.spawn(ChildOf(area)).id();
+                if !garage {
+                    slots.push((id, shape));
+                }
+                id
+            };
+            let mut e = commands.entity(id);
+            e.insert((
                 Mesh3d(handle.clone()),
                 MeshMaterial3d(material.clone()),
                 transform,
                 *bounds,
-                ChildOf(area),
+                Visibility::Inherited,
             ));
             if garage {
                 e.insert(bevy::pbr::NotShadowCaster);
             }
+        }
+        if !garage {
+            for (id, shape) in slots.iter_mut().skip(count) {
+                *shape = Shape::Box(0);
+                commands.entity(*id).insert(Visibility::Hidden);
+            }
+            self.slots.insert(group, slots);
         }
         group
     }
@@ -104,6 +159,31 @@ impl Shape {
         let base = Vec3::ZERO;
         match self {
             Shape::Box(color) => b.block([0.; 3], [1.; 3], color),
+            Shape::Distant(sector) => {
+                let (radius, height, color) = match sector {
+                    0 => (2., 9.2, 0x385c30),
+                    1 => (2., 9.2, 0x96421f),
+                    2 => (2., 9.2, 0x2d5150),
+                    _ => (2.9, 6.6, 0xffbbca),
+                };
+                let point = |i: i32| {
+                    let a = (i % 5) as f32 * TAU / 5.;
+                    Vec3::new(
+                        radius * a.cos(),
+                        if sector == 3 { 4. } else { 2. },
+                        radius * a.sin(),
+                    )
+                };
+                for i in 0..5 {
+                    let top = Vec3::Y * height;
+                    b.face([point(i), point(i + 1), top, top], color, 0.87);
+                    b.face(
+                        [point(i + 1), point(i), base, base],
+                        if sector == 3 { 0xc56b87 } else { color },
+                        0.55,
+                    );
+                }
+            }
             Shape::Checker => {
                 for i in 0..2 {
                     for j in 0..2 {

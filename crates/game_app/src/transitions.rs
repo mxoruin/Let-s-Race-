@@ -95,6 +95,7 @@ impl Transition {
     }
 }
 fn step(
+    cache: Res<scenery::Ahead>,
     mut t: ResMut<Transition>,
     mut reveal: ResMut<Reveal>,
     mut s: ResMut<Session>,
@@ -137,6 +138,14 @@ fn step(
     }
     t.elapsed += time.delta_secs().min(0.05) * 1000.;
     if !t.incoming && (o.reduced || t.elapsed >= out) {
+        if target == Phase::Driving
+            && t.effect != Effect::Resume
+            && !cache.starting_grid_ready(o.detail)
+            && t.elapsed < out + 2000.
+        {
+            t.cover = 1.;
+            return;
+        }
         t.incoming = true;
         t.elapsed = 0.;
         if target == Phase::Grid || target == Phase::Driving && t.effect != Effect::Resume {

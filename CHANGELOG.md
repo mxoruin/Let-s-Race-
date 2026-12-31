@@ -1,3 +1,9 @@
+## 0.1.31 • Track cache and recycling
+
+- Prepare the circuit in a background task during loading, starting with the seven sections around the grid. Cache only the selected detail level in CPU memory.
+- Reuse section and prop entities while streaming. Simplify the two farthest forward tree groups, retain near detail and restore damaged fencing on revisits.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.30 • Shared scenery and engine sound
 
 - Instance trees, posts, signs, start markings, garage lighting and furnishings with shared Bevy meshes. Cache local bounds for streaming and separate rail attachments from fixed props.

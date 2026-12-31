@@ -70,7 +70,7 @@ pub struct Track;
 #[derive(Component)]
 pub struct Chunk(i32, usize, u32);
 #[derive(Component)]
-pub(crate) struct Mounted(Entity);
+pub(crate) struct Mounted(Entity, Entity, Option<Entity>, bool);
 type Section = (Mesh, Option<Mesh>, Props, Props);
 fn section(index: i32, detail: usize, rails: &game_core::Rails) -> Section {
     let mut props = Props::default();
@@ -83,40 +83,8 @@ fn section(index: i32, detail: usize, rails: &game_core::Rails) -> Section {
     )
 }
 
-// Keep at most one future section. Only the main thread uploads meshes.
-// A changed rail revision, restart or preset change invalidates the snapshot.
-#[derive(Resource, Default)]
-pub struct Ahead {
-    key: Option<(i32, usize, u32)>,
-    task: Option<bevy::tasks::Task<Section>>,
-    ready: Option<Section>,
-}
-pub fn prefetch(s: Res<Session>, o: Res<settings::Options>, mut ahead: ResMut<Ahead>) {
-    if s.phase == Phase::Grid {
-        if ahead.key.is_some() {
-            *ahead = Ahead::default();
-        }
-        return;
-    }
-    if let Some(task) = ahead.task.as_mut() {
-        if let Some(section) = bevy::tasks::block_on(bevy::tasks::poll_once(task)) {
-            ahead.ready = Some(section);
-            ahead.task = None;
-        }
-    }
-    let index = (game_core::window(s.car.meters)[6] + 1) % game_core::CHUNKS;
-    let detail = o.detail;
-    let key = Some((index, detail, s.rails.revision[index as usize]));
-    if ahead.key != key {
-        let rails = s.rails.clone();
-        ahead.key = key;
-        ahead.ready = None;
-        ahead.task = Some(
-            bevy::tasks::AsyncComputeTaskPool::get()
-                .spawn(async move { section(index, detail, &rails) }),
-        );
-    }
-}
+mod cache;
+pub use cache::{prefetch, Ahead};
 
 pub fn refresh(
     chunks: Query<(Entity, &Chunk, &Mounted)>,
@@ -211,6 +179,7 @@ pub fn refresh(
     let grid = s.phase == Phase::Grid;
     let wanted = game_core::window(s.car.meters);
     let mut loaded = [false; 7];
+    let mut recycle = Vec::new();
     for (entity, Chunk(index, detail, revision), old) in &chunks {
         if !grid && *detail == options.detail {
             if let Some(slot) = wanted.iter().position(|v| v == index) {
@@ -219,7 +188,7 @@ pub fn refresh(
                     // A fence impact changes the road batch only. Keep the cliff child.
                     let mut mounted = Props::default();
                     let road = circuit(*detail, *index, &s.rails, None, &mut mounted).mesh();
-                    commands.entity(old.0).despawn();
+                    library.recycle(old.0);
                     let group = library.spawn(
                         &mut commands,
                         &mut meshes,
@@ -230,53 +199,68 @@ pub fn refresh(
                     );
                     commands.entity(entity).insert((
                         Chunk(*index, *detail, current),
-                        Mounted(group),
+                        Mounted(group, old.1, old.2, slot >= 5),
                         road.compute_aabb().unwrap(),
                         Mesh3d(meshes.add(road)),
                     ));
+                }
+                let far = slot >= 5;
+                if far != old.3 {
+                    library.lod(&mut commands, &mut meshes, old.1, far);
+                    if current == *revision {
+                        commands
+                            .entity(entity)
+                            .insert(Mounted(old.0, old.1, old.2, far));
+                    }
                 }
                 loaded[slot] = true;
                 continue;
             }
         }
-        commands.entity(entity).despawn();
+        if grid {
+            library.forget(old.0);
+            library.forget(old.1);
+            commands.entity(entity).despawn();
+        } else {
+            library.recycle(old.0);
+            library.recycle(old.1);
+            recycle.push((entity, old.2));
+        }
     }
     if grid {
         backdrop.translation = Vec3::ZERO;
     } else {
         let (x, z, _) = course(s.car.meters, 0.);
         backdrop.translation = Vec3::new(x, 0., z);
-        for (index, ready) in wanted.into_iter().zip(loaded) {
+        for (slot, (index, ready)) in wanted.into_iter().zip(loaded).enumerate() {
             if ready {
                 continue;
             }
-            let key = Some((index, options.detail, s.rails.revision[index as usize]));
-            let cached = if ahead.key == key {
-                ahead.ready.take()
+            let (part, rock, props, mounted) = ahead.take_section(index, options.detail, &s.rails);
+            let (entity, previous_rock) = recycle
+                .pop()
+                .unwrap_or_else(|| (commands.spawn_empty().id(), None));
+            commands.entity(entity).insert((
+                Chunk(index, options.detail, s.rails.revision[index as usize]),
+                part.compute_aabb().unwrap(),
+                Mesh3d(meshes.add(part)),
+                MeshMaterial3d(road_material.0.clone()),
+            ));
+            let cliff = if let Some(rock) = rock {
+                let id = previous_rock.unwrap_or_else(|| commands.spawn(ChildOf(entity)).id());
+                commands.entity(id).insert((
+                    rock.compute_aabb().unwrap(),
+                    Mesh3d(meshes.add(rock)),
+                    MeshMaterial3d(road_material.0.clone()),
+                ));
+                Some(id)
             } else {
+                if let Some(id) = previous_rock {
+                    commands.entity(id).despawn();
+                }
                 None
             };
-            let (part, rock, props, mounted) =
-                cached.unwrap_or_else(|| section(index, options.detail, &s.rails));
-            let bounds = part.compute_aabb().unwrap();
-            let entity = commands
-                .spawn((
-                    Chunk(index, options.detail, s.rails.revision[index as usize]),
-                    bounds,
-                    Mesh3d(meshes.add(part)),
-                    MeshMaterial3d(road_material.0.clone()),
-                ))
-                .with_children(|parent| {
-                    if let Some(rock) = rock {
-                        parent.spawn((
-                            rock.compute_aabb().unwrap(),
-                            Mesh3d(meshes.add(rock)),
-                            MeshMaterial3d(road_material.0.clone()),
-                        ));
-                    }
-                })
-                .id();
-            library.spawn(
+            let fixed = library.spawn(
                 &mut commands,
                 &mut meshes,
                 props,
@@ -284,6 +268,10 @@ pub fn refresh(
                 entity,
                 false,
             );
+            let far = slot >= 5;
+            if far {
+                library.lod(&mut commands, &mut meshes, fixed, true);
+            }
             let group = library.spawn(
                 &mut commands,
                 &mut meshes,
@@ -292,7 +280,9 @@ pub fn refresh(
                 entity,
                 false,
             );
-            commands.entity(entity).insert(Mounted(group));
+            commands
+                .entity(entity)
+                .insert(Mounted(group, fixed, cliff, far));
         }
     }
     if *previous != Some((grid, options.detail)) {
