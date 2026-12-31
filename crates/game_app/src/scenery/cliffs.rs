@@ -2,9 +2,9 @@
 use super::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-pub(super) fn side(index: i32) -> Option<f32> {
+pub(crate) fn side(index: i32) -> Option<f32> {
     match index % 22 {
-        0..=3 | 14..=17 => Some(1.),
+        14..=17 => Some(1.),
         7..=10 => Some(-1.),
         _ => None,
     }

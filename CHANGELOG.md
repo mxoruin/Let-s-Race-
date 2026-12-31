@@ -1,3 +1,9 @@
+## 0.1.33 • City avenue
+
+- One seeded city in gameplay and captures, with detailed storefronts, street lighting, cables and a layered skyline.
+- Shared mesh templates and reusable GPU instance buffers. CityDraw reports submitted city copies and draws per district change.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.32 • Native graphics baseline
 
 - Linear half-float scene with a single ACES camera pass. Set LEVEL with number keys 0–9. Additional effects are reserved for later builds.

@@ -39,10 +39,9 @@ fn follow_vehicle(
     car: Single<&Transform, With<crate::Vehicle>>,
     mut lamps: ResMut<Beams>,
     capture: Res<crate::visuals::Capture>,
-    level: Res<crate::visuals::Level>,
 ) {
     let visual = Vec4::new(
-        level.0 as f32,
+        0.,
         capture
             .frame
             .map_or(-1., |f| f as f32 / game_core::HZ as f32),

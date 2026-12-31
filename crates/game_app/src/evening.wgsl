@@ -24,8 +24,6 @@ fn noise(p:vec2<f32>) -> f32 {
 @group(2) @binding(17) var<uniform> road_ambient:vec4<f32>;
 struct SceneState { lamps:vec4<f32>, visual:vec4<f32> }
 @group(2) @binding(9) var<storage, read> scene:SceneState;
-// Subsequent upgrades use enabled(1) through enabled(9). Zero is the baseline.
-fn enabled(minimum:u32)->bool {return u32(scene.visual.x)>=minimum;}
 fn drizzle(pixel:vec2<f32>) -> f32 {
     let p=vec2<f32>(pixel.x+pixel.y*0.16,pixel.y)/view.viewport.w;
     let seconds=select(globals.time,scene.visual.y,scene.visual.y>=0.);

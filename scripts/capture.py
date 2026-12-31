@@ -6,7 +6,6 @@ import subprocess
 import time
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--level", type=int, choices=range(10), default=0)
 parser.add_argument("--seconds", type=float, default=0)
 parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL","emulator-5554"))
 parser.add_argument("--avd", help="Boot this AVD headlessly if the selected emulator is offline")
@@ -16,7 +15,7 @@ args = parser.parse_args()
 if not 0 <= args.seconds <= 600:
     parser.error("seconds must be between 0 and 600")
 frame = round(args.seconds * 60)
-target = args.out or Path(f"level-{args.level}-frame-{frame}.png")
+target = args.out or Path(f"race-frame-{frame}.png")
 package = "io.letsrace.game"
 
 
@@ -46,7 +45,7 @@ wait_for(lambda: adb("shell","getprop","sys.boot_completed")=="1","Android boot 
 if args.apk:
     adb("install","--no-incremental","-r",str(args.apk),timeout=180)
 adb("shell","am","start","-S","-n",package+"/.RaceActivity",
-    "--ei","LEVEL",str(args.level),"--ei","capture_frame",str(frame))
+    "--ei","capture_frame",str(frame))
 pid = wait_for(lambda: adb("shell","pidof "+package+" || true"),"Game did not start",20)
 
 
@@ -54,7 +53,7 @@ def ready():
     if adb("shell","pidof "+package+" || true") != pid:
         raise SystemExit("Game exited before capture. Check adb logcat.")
     log = adb("logcat","-d","--pid="+pid)
-    marker = f"LR_CAPTURE_READY frame={frame} level={args.level} "
+    marker = f"LR_CAPTURE_READY frame={frame} "
     return next((line for line in reversed(log.splitlines()) if marker in line),None)
 
 

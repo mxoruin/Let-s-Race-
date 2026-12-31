@@ -320,7 +320,7 @@ pub fn refresh(
         *previous = Some((grid, options.detail));
     }
 }
-mod cliffs;
+pub(crate) mod cliffs;
 mod environment;
 mod garage;
 fn sky() -> Batch {
@@ -373,8 +373,8 @@ fn circuit(
                 if i % 2 == 0 { RED } else { WHITE },
             );
             strip(s * 6., 0.004, s * 6.16, 0.004, WHITE);
-            strip(s * 7., 0., s * 10., 0., 0x779343);
-            strip(s * 10., 0., s * 34., 5., 0x577734);
+            strip(s * 7., 0., s * 10., 0., 0x666569);
+            strip(s * 10., 0., s * 34., 0., 0x797477);
             for (h, color) in [
                 (0.24, 0x47535f),
                 (0.48, 0xb3c2c7),
@@ -425,36 +425,35 @@ fn circuit(
             if cliffs::side(index) == Some(side) {
                 continue;
             }
-            for row in 0..=detail {
-                if row == 0 && detail == 0 && i % 2 != 0 {
-                    continue;
-                }
-                let seed = (i * 41 + row as i32 * 83) % 107;
-                let d = 13. + row as f32 * 7. + (seed % 5) as f32;
-                let base = p(i, d * side, (d - 10.) * 0.19);
-                let height = if sector == 1 {
-                    4. + (seed % 6) as f32
-                } else {
-                    5. + (seed % 11) as f32
-                };
-                let angle = seed as f32 * 0.71;
-                if row == 0 && (i / 18) % 3 != 1 {
-                    let size = 0.85 + (seed % 7) as f32 * 0.045;
-                    props.as_deref_mut().unwrap().place(
-                        Shape::Sakura,
-                        base,
-                        Vec3::splat(size),
-                        angle,
-                    );
-                } else {
-                    let width = height / 8.;
-                    props.as_deref_mut().unwrap().place(
-                        Shape::Pine(sector),
-                        base,
-                        Vec3::new(width, (height + 1.55) / 9.55, width),
-                        angle,
-                    );
-                }
+            if i % 5 != 2 || i % 8 == 0 {
+                continue;
+            }
+            if detail == 0 && i % 2 != 0 {
+                continue;
+            }
+            let seed = (i * 41) % 107;
+            let d = 13.5;
+            let base = p(i, d * side, 0.);
+            let height = if sector == 1 {
+                4. + (seed % 6) as f32
+            } else {
+                5. + (seed % 11) as f32
+            };
+            let angle = seed as f32 * 0.71;
+            if (i / 18) % 3 != 1 {
+                let size = 0.85 + (seed % 7) as f32 * 0.045;
+                props
+                    .as_deref_mut()
+                    .unwrap()
+                    .place(Shape::Sakura, base, Vec3::splat(size), angle);
+            } else {
+                let width = height / 8.;
+                props.as_deref_mut().unwrap().place(
+                    Shape::Pine(sector),
+                    base,
+                    Vec3::new(width, (height + 1.55) / 9.55, width),
+                    angle,
+                );
             }
         }
     }

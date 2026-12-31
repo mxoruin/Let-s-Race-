@@ -1,4 +1,5 @@
 mod audio;
+mod city;
 mod fleet;
 mod hud;
 mod pause;
@@ -56,6 +57,7 @@ fn main() {
         })
         .add_plugins(DefaultPlugins)
         .add_plugins(weather::Evening)
+        .add_plugins(city::Avenue)
         .add_plugins(ui::RaceUi)
         .add_plugins(hud::Hud)
         .add_plugins(pause::PauseMenu)

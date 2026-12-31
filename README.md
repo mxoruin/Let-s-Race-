@@ -78,12 +78,12 @@ Keep the device, display refresh rate, graphics preset, camera and car fixed bet
 
 ### Native graphics comparisons
 
-LEVEL defaults to 0. Number keys 0–9 update it live. Future shader features should use `enabled(n)` in evening.wgsl. The preparation build intentionally has no extra effects on levels 1–9.
+Gameplay and captures use the same seeded city. Every 32 metres, the renderer updates a reusable instance buffer for the surrounding districts. Each nonempty part type gets one indexed draw. Filter Android logcat for CityDraw to see submitted city instances and draw calls when the active districts change. These counts include offscreen instances and exclude the rest of the scene.
 
 ```sh
 source scripts/env.sh
-python3 scripts/capture.py --avd Android14 --apk dist/release/lets-race-release.apk --level 0 --seconds 0 --out dist/start.png
-python3 scripts/capture.py --level 9 --seconds 12 --out dist/turn.png
+python3 scripts/capture.py --avd Android14 --apk dist/release/lets-race-release.apk --seconds 0 --out dist/start.png
+python3 scripts/capture.py --seconds 12 --out dist/turn.png
 ```
 
 Use a dedicated ARM64-capable emulator with the same resolution, settings and downloaded models. The script starts the specified AVD without a window if offline. It restarts the app, runs the test driver to the nearest 60 Hz simulation tick or finish, freezes weather time, suppresses the live FPS display, and requires two matching PNGs. Launch normally without capture extras to play. The preview asset service must be available on first install.
