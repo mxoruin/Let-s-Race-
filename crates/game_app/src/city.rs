@@ -43,8 +43,12 @@ impl Plugin for Avenue {
 }
 const STEP: f32 = 32.;
 const AREAS: i32 = game_core::CHUNKS * 4;
+#[derive(Default)]
 struct District {
-    plots: Vec<Plot>,
+    close: Batches,
+    blocks: Batches,
+    skyline: Batches,
+    street: Batches,
 }
 struct Plot {
     center: Vec3,
@@ -67,7 +71,13 @@ fn point(m: f32, offset: f32) -> Vec3 {
     Vec3::new(x, 0., z)
 }
 fn districts() -> Vec<District> {
-    let mut areas: Vec<_> = (0..AREAS).map(|_| District { plots: vec![] }).collect();
+    let mut areas: Vec<_> = (0..AREAS)
+        .map(|i| {
+            let mut district = District::default();
+            district.street.street(i as f32 * STEP);
+            district
+        })
+        .collect();
     let route: Vec<_> = (0..AREAS * 8).map(|i| point(i as f32 * 4., 0.)).collect();
     let mut occupied: Vec<(Vec3, f32)> = vec![];
     // Reserve the entire circuit, including the opposite side of every hairpin.
@@ -98,7 +108,7 @@ fn districts() -> Vec<District> {
                     continue;
                 }
                 occupied.push((center, radius));
-                areas[a as usize].plots.push(Plot {
+                let plot = Plot {
                     center,
                     yaw,
                     w,
@@ -106,7 +116,11 @@ fn districts() -> Vec<District> {
                     floors,
                     layer: layer as i32,
                     seed: rng.0,
-                });
+                };
+                let district = &mut areas[a as usize];
+                plot.build(&mut district.close, 0.);
+                plot.build(&mut district.blocks, 160.);
+                plot.build(&mut district.skyline, 288.);
             }
         }
     }
@@ -314,18 +328,24 @@ impl Batches {
     }
 }
 fn gather(areas: &[District], a: i32) -> Batches {
-    let mut b = Batches::default();
-    for offset in -2..=12 {
-        let i = (a + offset).rem_euclid(AREAS);
-        let distance = (offset as f32 * STEP).abs();
-        for p in &areas[i as usize].plots {
-            p.build(&mut b, distance);
+    // Keep generation, colour conversion and transforms off the driving thread.
+    // Preserve district order within each draw and allocate exactly once per type.
+    let sources = (-2..=12).flat_map(|offset| {
+        let district = &areas[(a + offset).rem_euclid(AREAS) as usize];
+        let buildings = match offset {
+            ..=4 => &district.close,
+            5..=8 => &district.blocks,
+            _ => &district.skyline,
+        };
+        std::iter::once(buildings).chain((offset <= 6).then_some(&district.street))
+    });
+    Batches(std::array::from_fn(|k| {
+        let mut records = Vec::with_capacity(sources.clone().map(|b| b.0[k].len()).sum());
+        for batch in sources.clone() {
+            records.extend_from_slice(&batch.0[k]);
         }
-        if offset <= 6 {
-            b.street(i as f32 * STEP);
-        }
-    }
-    b
+        records
+    }))
 }
 #[derive(Resource)]
 struct Map {

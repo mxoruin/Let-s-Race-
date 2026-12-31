@@ -1,3 +1,9 @@
+## 0.1.34 • Cached city districts
+
+- Prepare building and street instances on a background worker during loading.
+- Copy cached district data in draw order when the car enters a new area. Preserve the same geometry, lighting and materials.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.33 • City avenue
 
 - One seeded city in gameplay and captures, with detailed storefronts, street lighting, cables and a layered skyline.

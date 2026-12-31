@@ -78,7 +78,7 @@ Keep the device, display refresh rate, graphics preset, camera and car fixed bet
 
 ### Native graphics comparisons
 
-Gameplay and captures use the same seeded city. Every 32 metres, the renderer updates a reusable instance buffer for the surrounding districts. Each nonempty part type gets one indexed draw. Filter Android logcat for CityDraw to see submitted city instances and draw calls when the active districts change. These counts include offscreen instances and exclude the rest of the scene.
+Gameplay and captures use the same seeded city. A background task prepares and caches street and building instances during startup. Every 32 metres, the renderer updates a reusable instance buffer from the surrounding districts. Each nonempty part type gets one indexed draw. Filter Android logcat for CityDraw to see submitted city instances and draw calls when the active districts change. These counts include offscreen instances and exclude the rest of the scene.
 
 ```sh
 source scripts/env.sh
