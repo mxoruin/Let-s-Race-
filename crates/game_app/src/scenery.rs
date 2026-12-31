@@ -52,120 +52,7 @@ const INK: u32 = 0x111823;
 const RED: u32 = 0xaa3031;
 const WHITE: u32 = 0xfff9ea;
 
-fn coupe(paint: usize) -> Batch {
-    let mut m = Batch::default();
-    let body = [0x333743, 0xe64221, 0xcbd6e3][paint];
-    let rim = [0x9162ef, 0xf6bd72, 0x59748b][paint];
-    // Loft the shoulder line and sill along the length of the car.
-    let sections = [
-        (-2.24, 0.82, 0.64),
-        (-2.07, 0.97, 0.77),
-        (-1.43, 1.02, 0.87),
-        (-0.9, 0.99, 0.89),
-        (0.52, 0.98, 0.88),
-        (1.4, 1.03, 0.94),
-        (2.03, 0.99, 0.9),
-        (2.23, 0.9, 0.78),
-    ];
-    for span in sections.windows(2) {
-        for side in [-1., 1.] {
-            let profile = |(z, w, h): (f32, f32, f32)| {
-                let v = |x, y| Vec3::new(side * w * x, y, z);
-                [
-                    v(0., 0.17),
-                    v(0.94, 0.17),
-                    v(1., 0.25),
-                    v(0.97, h * 0.68),
-                    v(1., h * 0.87),
-                    v(0.99, h * 0.91),
-                    v(0.9, h),
-                    v(0., h),
-                ]
-            };
-            let a = profile(span[0]);
-            let b = profile(span[1]);
-            for (j, light) in [0.2, 0.32, 0.6, 1.2, 2.4, 0.8, 1.5].into_iter().enumerate() {
-                m.face([a[j], a[j + 1], b[j + 1], b[j]], body, light);
-            }
-        }
-    }
-    m.block([0., 0.41, -2.208], [1.68, 0.46, 0.08], body);
-    m.block([0., 0.49, 2.20], [1.83, 0.59, 0.07], body);
-    for i in 0..28 {
-        let v = |j: i32| {
-            let a = j as f32 * TAU / 28.;
-            Vec3::new(1.35 * a.cos(), 0.016, 2.54 * a.sin())
-        };
-        let c = Vec3::Y * 0.016;
-        m.face([c, v(i), v(i + 1), c], 0x21232a, 1.);
-    }
-    let lower = |x: f32, z: f32| Vec3::new(x * 0.91, 0.85, z * 1.52 + 0.12);
-    let upper = |x: f32, z: f32| Vec3::new(x * 0.72, 1.32, z * 0.67 + 0.19);
-    for s in [-1., 1.] {
-        m.face(
-            [lower(s, -1.), lower(s, 1.), upper(s, 1.), upper(s, -1.)],
-            0x182439,
-            1.,
-        );
-        m.face(
-            [lower(-1., s), lower(1., s), upper(1., s), upper(-1., s)],
-            0x293f55,
-            1.,
-        );
-        m.block([s * 0.65, 0.595, -2.26], [0.37, 0.053, 0.04], WHITE);
-        m.block([s * 1.06, 0.94, -0.65], [0.24, 0.11, 0.2], body);
-        m.block([s * 0.69, 0.32, 2.25], [0.32, 0.13, 0.06], 0x677080);
-        m.block([s * 0.71, 0.94, 1.92], [0.07, 0.26, 0.15], INK);
-        for z in [-1.4, 1.4] {
-            for i in 0..16 {
-                let v = |j: i32, x: f32, r: f32| {
-                    let a = j as f32 * TAU / 16.;
-                    Vec3::new(s * x, 0.4 + r * a.cos(), z + r * a.sin())
-                };
-                m.face(
-                    [
-                        v(i, 0.8, 0.4),
-                        v(i, 1.07, 0.4),
-                        v(i + 1, 1.07, 0.4),
-                        v(i + 1, 0.8, 0.4),
-                    ],
-                    INK,
-                    0.8,
-                );
-                if i % 2 == 0 {
-                    m.face(
-                        [
-                            v(i, 1.09, 0.04),
-                            v(i, 1.09, 0.27),
-                            v(i + 1, 1.09, 0.27),
-                            v(i, 1.09, 0.04),
-                        ],
-                        rim,
-                        0.84,
-                    );
-                }
-                for (x, r, col) in [
-                    (1.07, 0.4, INK),
-                    (1.075, 0.285, rim),
-                    (1.08, 0.23, INK),
-                    (1.085, 0.08, rim),
-                ] {
-                    m.face(
-                        [v(i, x, 0.), v(i, x, r), v(i + 1, x, r), v(i, x, 0.)],
-                        col,
-                        1.,
-                    );
-                }
-            }
-        }
-    }
-    m.block([0., 1.34, 0.19], [1.46, 0.06, 1.4], body);
-    m.block([0., 1.09, 1.92], [2.15, 0.08, 0.32], INK);
-    m.block([0., 0.65, 2.21], [1.92, 0.23, 0.05], INK);
-    m.block([0., 0.7, 2.25], [1.8, 0.07, 0.04], 0xff2331);
-    m.block([0., 0.48, -2.21], [1.1, 0.22, 0.04], INK);
-    m
-}
+pub mod cars;
 #[derive(Component)]
 pub struct Track;
 #[derive(Component)]
@@ -178,15 +65,15 @@ pub fn refresh(
     options: Res<settings::Options>,
     s: Res<Session>,
     mut car: Single<&mut Mesh3d, (With<Vehicle>, Without<Track>)>,
-    mut paint: Local<(usize, [f32; 4])>,
+    mut paint: Local<(usize, usize, [f32; 4])>,
     mut mesh: Single<&mut Mesh3d, With<Track>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut previous: Local<Option<(bool, usize)>>,
     mut surfaces: ResMut<Assets<Surface>>,
     material: Single<&MeshMaterial3d<Surface>, With<Track>>,
 ) {
-    if *paint != (s.paint, s.car.dents) {
-        let mut body = coupe(s.paint);
+    if *paint != (s.model, s.paint, s.car.dents) {
+        let mut body = cars::build(s.model, s.paint);
         for ([x, y, z], color) in body.points.iter_mut().zip(body.colors.iter_mut()) {
             if *y < 0.08 || y.abs() > 1.12 {
                 continue;
@@ -206,7 +93,7 @@ pub fn refresh(
             }
         }
         car.0 = meshes.add(body.mesh());
-        *paint = (s.paint, s.car.dents);
+        *paint = (s.model, s.paint, s.car.dents);
     }
     let grid = s.phase == Phase::Grid;
     let wanted = game_core::window(s.car.meters);
@@ -455,7 +342,7 @@ pub fn setup(
     commands.spawn((Track, Mesh3d::default(), MeshMaterial3d(paint.clone())));
     commands.spawn((
         Vehicle,
-        Mesh3d(meshes.add(coupe(0).mesh())),
+        Mesh3d(meshes.add(cars::build(0, 0).mesh())),
         MeshMaterial3d(paint),
     ));
     commands.spawn((

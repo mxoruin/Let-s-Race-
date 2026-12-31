@@ -29,6 +29,7 @@ struct Session {
     laps: usize,
     orbit: f32,
     paint: usize,
+    model: usize,
     camera: usize,
 }
 
@@ -53,6 +54,7 @@ fn main() {
         .add_plugins(victory::Victory)
         .add_systems(PreStartup, theme::load_fonts)
         .add_systems(Startup, scenery::setup)
+        .add_systems(Startup, settings::restore_garage)
         .add_systems(FixedUpdate, simulate)
         .add_systems(PreUpdate, (settings::resize, settings::sync).chain())
         .add_systems(Update, (follow, scenery::refresh))
@@ -139,10 +141,10 @@ fn follow(
     }
     let (eye, target) = match s.phase {
         Phase::Grid => {
-            let t = 0.95 + s.orbit;
+            let t = 0.69 + s.orbit;
             (
                 Vec3::new(5.8 * t.sin(), 1.65, -5.8 * t.cos()),
-                Vec3::new(0.55 * t.cos(), 0.7, 0.55 * t.sin()),
+                Vec3::new(-0.2 * t.cos(), 0.69, -0.2 * t.sin()),
             )
         }
         Phase::Finish => (Vec3::new(4.5, 2., 5.), Vec3::Y * 0.5),

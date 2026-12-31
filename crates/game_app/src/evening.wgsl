@@ -25,10 +25,27 @@ fn drizzle(pixel:vec2<f32>) -> f32 {
 }
 @fragment
 fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
-    if outdoors<0.5 {return vec4<f32>(in.color.rgb,1.);}
+
     let pos=in.world_position.xyz;
     let ray=pos-view.world_position;
     let dir=normalize(ray);
+    // Vehicle paint and glazing use the face normal of the loft. Analytic
+    // overhead strip lights avoid an environment map or reflection pass.
+    let normal=normalize(cross(dpdx(pos),dpdy(pos)));
+    if in.color.a>1.5 {
+        let reflected=reflect(dir,normal);
+        let rim=pow(1.-clamp(abs(dot(dir,normal)),0.,1.),4.);
+        let sky=smoothstep(-0.2,0.65,reflected.y);
+        let bands=1.-smoothstep(0.025,0.085,abs(abs(reflected.y+0.12*reflected.x)-0.58));
+        let ceiling=1.-smoothstep(0.03,0.19,abs(abs(reflected.x)-0.43));
+        let light=mix(vec3<f32>(0.77,0.88,1.),vec3<f32>(1.,0.68,0.48),outdoors);
+        let glass=in.color.a>2.5;
+        let coat=select(0.048,0.017,glass);
+        let tint=in.color.rgb*(0.5+0.58*abs(normal.y)+0.23*abs(normal.x));
+        let spec=(sky*coat+0.065*rim+bands*0.12+ceiling*sky*0.07);
+        return vec4<f32>(tint+spec*light*select(1.,0.43,glass),1.);
+    }
+    if outdoors<0.5 {return vec4<f32>(in.color.rgb,1.);}
     let sun=normalize(vec3<f32>(0.072,0.118,-1.));
     let d=distance(dir,sun);
     let haze=mix(vec3<f32>(0.38,0.34,0.39),vec3<f32>(0.95,0.43,0.195),exp(-3.*d));

@@ -1,3 +1,9 @@
+## 0.1.14 • Three-car garage
+
+- Choose a BMW M4, Lamborghini Aventador or Bugatti Chiron with the garage arrows. Swipe to orbit and tap Paint to change the finish. The last selection is saved on the device.
+- Original stylized 3D interpretations with individual bodywork, rims, lights, paint and glass reflections. All three use the existing handling, collision and dent systems. These are not manufacturer CAD models.
+- The pause screen shows the selected car.
+
 ## 0.1.13 • Pine Ridge turns and impacts
 
 - Steer through S-bends and 135° hairpins. Amber chevrons mark corners and red boards count down braking distances. Three forest sectors share the 8.448 km circuit.

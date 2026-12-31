@@ -190,3 +190,17 @@ pub fn pace(options: Res<Options>, mut last: Local<Option<Instant>>) {
     }
     *last = Some(Instant::now());
 }
+pub fn restore_garage(mut session: ResMut<crate::Session>) {
+    let selection = activity_int("garageSelection").clamp(0, 8) as usize;
+    session.model = selection / 3;
+    session.paint = selection % 3;
+}
+pub fn save_garage(session: &crate::Session) {
+    if let Err(e) = invoke(
+        "saveGarage",
+        false,
+        Some((session.model * 3 + session.paint) as i32),
+    ) {
+        warn!("Garage save: {e}");
+    }
+}

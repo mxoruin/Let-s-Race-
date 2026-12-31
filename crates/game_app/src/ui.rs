@@ -21,6 +21,8 @@ pub(super) enum Item {
     Start,
     Settings,
     Paint,
+    Previous,
+    Next,
     Garage,
     Stats,
 }
@@ -35,8 +37,10 @@ fn layout(mut commands: Commands) {
     for (item, rect, size) in [
         (Brand, [4., 6., 22., 10.], 21.),
         (Circuit, [4., 83., 24., 11.], 12.),
-        (Title, [77., 24., 20., 10.], 18.),
-        (Stats, [77., 34., 20., 16.], 13.),
+        (Title, [77., 21., 20., 9.], 16.),
+        (Stats, [77., 30., 20., 14.], 13.),
+        (Previous, [4., 53., 7., 14.], 28.),
+        (Next, [89., 53., 7., 14.], 28.),
         (Paint, [29., 83., 32., 11.], 14.),
         (Garage, [4., 65., 24., 11.], 15.),
         (Start, [73., 82., 24., 12.], 19.),
@@ -72,7 +76,7 @@ fn layout(mut commands: Commands) {
 }
 fn visible(i: Item, p: Phase) -> bool {
     match i {
-        Paint | Stats => p == Grid,
+        Paint | Stats | Previous | Next => p == Grid,
         Garage => p == Finish,
         Brand | Circuit | Title | Start | Settings => matches!(p, Grid | Finish),
     }
@@ -160,7 +164,15 @@ pub(super) fn input(
         settings::call("clickSound");
     }
     match action {
-        Some(Paint) => s.paint = (s.paint + 1) % 3,
+        Some(Paint | Previous | Next) => {
+            if action == Some(Paint) {
+                s.paint = (s.paint + 1) % 3;
+            } else {
+                s.model = (s.model + if action == Some(Previous) { 2 } else { 1 }) % 3;
+                s.paint = 0;
+            }
+            settings::save_garage(&s);
+        }
         Some(Garage) => nav.start(Grid, Effect::Warp, &options),
         Some(Start) => nav.start(
             Driving,
@@ -230,9 +242,11 @@ fn display(
             Brand => "LET'S RACE",
             Circuit => "PINE RIDGE  8.45 KM",
             Garage => "GARAGE",
-            Stats => "TOP   218 KM/H\n0-100   2.7 S",
+            Previous => "<",
+            Next => ">",
+            Stats => scenery::cars::BADGES[s.model],
             Paint => [
-                "PAINT   /   ONYX   >",
+                scenery::cars::PAINTS[s.model],
                 "PAINT   /   EMBER   >",
                 "PAINT   /   ICE   >",
             ][s.paint],
@@ -244,7 +258,7 @@ fn display(
                     }
                     continue;
                 }
-                _ => "VANTA  GT",
+                _ => scenery::cars::BRANDS[s.model],
             },
             Start => match s.phase {
                 Finish => "RETRY   >",

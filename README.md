@@ -1,6 +1,6 @@
 # Let's Race
 
-Offline Android circuit racer. Swipe in the garage to inspect the Vanta GT, choose its paint and start a time trial at Pine Ridge. See [the full product plan](docs/PRD.md) for future milestones.
+Offline Android circuit racer. Use the garage arrows to switch between the BMW M4, Lamborghini Aventador and Bugatti Chiron. Swipe to orbit, choose a paint finish and start a time trial at Pine Ridge. See [the full product plan](docs/PRD.md) for future milestones.
 
 ## Play the preview
 
@@ -9,6 +9,8 @@ Install the signed APK from [Releases](https://github.com/pihupihunehu-droid/Let
 Automatic transmission reverses when you hold the brake at rest. In manual mode use **+** from neutral for first gear, or **−** at rest for reverse. Accelerate with the tall pedal in either direction. The camera button cycles chase, hood and bumper. The other upper button applies the handbrake. Pause before changing settings. Gameplay changes apply to the next start.
 
 Controls offers Classic, Mirrored and Compact layouts, plus size, opacity, horizontal inset and vertical offset. Enable the FPS counter under Graphics. Audio uses the media stream. Master, engine, effects and environment levels are independent.
+
+The cars are original procedural interpretations, with a shared handling model and collision footprint. The last car and paint selection are saved locally.
 
 ## Project map
 

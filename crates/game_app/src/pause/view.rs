@@ -112,7 +112,7 @@ pub(super) fn spawn(
             Mode => ("S O L O   R A C E", 9.),
             Title => ("PAUSED", 45.),
             Track => ("0 1    /    P I N E   R I D G E", 9.),
-            CarName => ("VANTA GT", 19.),
+            CarName => ("", 16.),
             Stat(i) => (["LAP", "RUN", "TIME"][i], 9.),
             Footer => ("L E T ' S    R A C E", 8.),
             Question => ("", 21.),
@@ -434,6 +434,7 @@ pub(super) fn details(
                     a *= 0.4;
                 }
                 let label = match p {
+                    CarName => crate::scenery::cars::NAMES[s.model],
                     Question => {
                         if restart {
                             "RESTART RACE?"
