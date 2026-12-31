@@ -1,3 +1,14 @@
+## 0.1.8 • Native launch animation and HUD refinements
+
+- Correct the direction of horizontal garage swipes and tilt steering in both landscape orientations.
+
+- Rolling LET'S RACE wordmark, HIOTAKU credit, shuffled messages, animated percentage and gold loading bar. Startup progress uses weighted initialization milestones and shader pipeline readiness. The animation respects disabled system animations.
+- Sync Bevy's rendering resolution to the Android window when a resize notification is missed.
+
+- Read RPM from a segmented tachometer. The steering wheel has a high-contrast rim and a center mark.
+- Refresh safe-area geometry on resize. Keep tap feedback visible on short presses and isolate the pause touch from the settings button.
+- Includes the Carbon Gold HUD, customizable controls, six-car Quick Race and engine, road, weather and interface sounds introduced in 0.1.7.
+
 ## 0.1.7 • Carbon Gold HUD and race audio
 
 - Live Bevy minimap, position, lap, speed, RPM, gears and optional FPS. Quick Race adds five basic computer drivers. Time Trial stays solo.

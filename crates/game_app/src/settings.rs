@@ -100,37 +100,71 @@ pub fn audio(word: i32) {
         error!("Audio frame: {e}");
     }
 }
+pub fn loading(stage: i32) {
+    if let Err(e) = invoke("loadingStage", false, Some(stage)) {
+        warn!("Startup progress: {e}");
+    }
+}
 pub fn tilt() -> f32 {
+    activity_int("tiltValue") as f32 / 1000.
+}
+fn activity_int(name: &str) -> i32 {
     let app = bevy::window::ANDROID_APP.get().unwrap();
     // Android owns this global reference and VM.
     let Ok(vm) = (unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }) else {
-        return 0.;
+        return 0;
     };
     let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
     let Ok(mut env) = vm.attach_current_thread() else {
-        return 0.;
+        return 0;
     };
     match env
-        .call_method(&activity, "tiltValue", "()I", &[])
+        .call_method(&activity, name, "()I", &[])
         .and_then(|v| v.i())
     {
-        Ok(value) => value as f32 / 1000.,
+        Ok(value) => value,
         Err(_) => {
             let _ = env.exception_clear();
-            0.
+            0
         }
     }
+}
+// NativeActivity can send only ContentRectChanged on a display resize.
+// winit 0.30 ignores that event, so reconcile the actual decor size too.
+pub fn resize(
+    mut primary: Single<(Entity, &mut Window)>,
+    time: Res<Time<Real>>,
+    mut next: Local<f64>,
+    mut events: EventWriter<bevy::window::WindowResized>,
+) {
+    if time.elapsed_secs_f64() < *next || !primary.1.focused {
+        return;
+    }
+    *next = time.elapsed_secs_f64() + 0.25;
+    let packed = activity_int("surfaceSize") as u32;
+    let (w, h) = (packed >> 16, packed & 65535);
+    if w < h || h == 0 || primary.1.physical_size() == UVec2::new(w, h) {
+        return;
+    }
+    primary.1.resolution.set_physical_resolution(w, h);
+    events.write(bevy::window::WindowResized {
+        window: primary.0,
+        width: primary.1.width(),
+        height: primary.1.height(),
+    });
 }
 pub fn sync(
     window: Single<&Window>,
     mut focused: Local<bool>,
+    mut previous_size: Local<Vec2>,
     mut options: ResMut<Options>,
     mut camera: Single<&mut Camera, With<Camera3d>>,
 ) {
     if camera.is_active != window.focused {
         camera.is_active = window.focused;
     }
-    if window.focused && !*focused {
+    if window.focused && (!*focused || *previous_size != window.size()) {
+        *previous_size = window.size();
         match invoke("readSettings", true, None) {
             Ok(Some(saved)) => {
                 if *options != saved {

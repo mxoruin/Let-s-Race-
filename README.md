@@ -4,14 +4,20 @@ Offline Android circuit racer. Swipe in the garage to inspect the Vanta GT, choo
 
 ## Play the preview
 
-Install the signed APK from [Releases](https://github.com/pihupihunehu-droid/Let-s-Race-/releases) on Android 10+ with ARM64 and Vulkan support. Tap **Start**, hold **Gas** and use the arrows to change your line. The prototype follows the oval automatically. Counter the outward slide with right steering and ease off before turns. Riding the wall costs speed. Complete one lap for your time, then tap **Retry**.
+Install the signed APK from [Releases](https://github.com/pihupihunehu-droid/Let-s-Race-/releases) on Android 10+ with ARM64 and Vulkan support. Choose Quick Race or Time Trial in Gameplay. Tap **Start** and hold the taller pedal. The prototype follows the oval automatically. Counter the outward slide with the wheel, arrows or tilt. Riding the wall costs speed.
+
+Automatic transmission reverses when you hold the brake at rest. In manual mode use **+** from neutral for first gear, or **−** at rest for reverse. Accelerate with the tall pedal in either direction. The camera button cycles chase, hood and bumper. The other upper button applies the handbrake. Pause before changing settings. Gameplay changes apply to the next start.
+
+Controls offers Classic, Mirrored and Compact layouts, plus size, opacity, horizontal inset and vertical offset. Enable the FPS counter under Graphics. Audio uses the media stream. Master, engine, effects and environment levels are independent.
 
 ## Project map
 
 - `crates/game_core` models the course in meters, the car's speed and lateral motion, boundary drag and lap clock. It has no graphics dependencies.
-- `crates/game_app` composes Bevy systems, the fixed 60 Hz simulation, chase camera, procedural meshes and touch UI. The simulation rate is independent of the display frame rate.
+- `crates/game_app` composes Bevy systems, the fixed 60 Hz simulation, cameras, procedural meshes and touch UI. The simulation rate is independent of the display frame rate. The HUD uses a single generated icon atlas, persistent nodes, per-finger capture and live telemetry. The audio bridge sends driving data to an Android AudioTrack mixer.
 - `android` hosts the native library in an immersive landscape NativeActivity. Its Android settings dialog uses platform widgets, animation and private SharedPreferences. Bevy opens the dialog via JNI and reads applied values on focus gain. It requests no network permission.
 - `scripts` packages, aligns, signs, verifies and publishes previews. Keys live outside source control.
+
+The launch overlay uses Android Canvas so it can animate before the first Vulkan frame. The counter tracks weighted startup milestones, including pipeline readiness, and reaches 100 when the garage renderer is ready. Joke messages are local strings. The game makes no downloads during loading.
 
 ## Build on Linux x86_64
 

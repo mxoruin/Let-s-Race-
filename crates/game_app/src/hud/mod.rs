@@ -32,6 +32,7 @@ impl Plugin for Hud {
                     layout,
                     telemetry::readouts,
                     telemetry::minimap,
+                    telemetry::tachometer,
                     animation::animate,
                 )
                     .chain(),
@@ -46,6 +47,8 @@ struct Label(Part);
 struct Symbol(Part);
 #[derive(Component)]
 struct Marker(usize);
+#[derive(Component)]
+struct Segment(usize);
 #[derive(Component, Default)]
 struct Motion {
     pressed: f32,
@@ -176,6 +179,20 @@ fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                 TextColor(WHITE),
                 Motion::default(),
             ));
+        }
+        if p == Rpm {
+            for i in 0..15 {
+                entity.with_child((
+                    Segment(i),
+                    Node {
+                        width: Val::Percent(5.85),
+                        height: Val::Percent(100.),
+                        margin: UiRect::horizontal(Val::Percent(0.39)),
+                        ..default()
+                    },
+                    BackgroundColor(EDGE),
+                ));
+            }
         }
         if p == Map {
             for id in (0..6).rev() {

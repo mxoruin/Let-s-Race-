@@ -4,7 +4,6 @@ pub fn animate(
     o: Res<settings::Options>,
     controls: Res<controls::Controls>,
     time: Res<Time<Real>>,
-    data: Res<telemetry::Data>,
     mut panels: Query<(
         &Panel,
         &mut Transform,
@@ -20,7 +19,7 @@ pub fn animate(
     }
     let dt = time.delta_secs();
     for (Panel(p), mut tr, mut bg, mut edge, mut m) in &mut panels {
-        let held = controls.down(*p);
+        let held = controls.down(*p) || controls.touched & (1 << (*p as u32)) != 0;
         let pressure = if held {
             1.
         } else {
@@ -32,7 +31,7 @@ pub fn animate(
         let fill = match p {
             Wheel => Color::NONE,
             Divider => MUTED,
-            Rpm => GOLD,
+            Rpm => BLACK,
             Gear => BLACK.with_alpha(0.85),
             _ if interactive(*p) => SURFACE.mix(&GOLD, pressure).with_alpha(o.opacity),
             _ => PANEL.with_alpha(0.73),
@@ -44,11 +43,9 @@ pub fn animate(
         if edge.0 != border {
             edge.0 = border;
         }
-        let scale = if *p == Rpm {
-            Vec3::new(data.rpm.max(0.02), 1., 1.)
-        } else {
-            Vec3::splat(1. - 0.065 * pressure * pressure)
-        };
+        let scale = Vec3::splat(
+            1. - 0.065 * pressure * pressure + 0.014 * (pressure * std::f32::consts::TAU).sin(),
+        );
         if tr.scale != scale {
             tr.scale = scale;
         }
@@ -63,7 +60,7 @@ pub fn animate(
         } else if controls.down(*p) {
             BLACK
         } else {
-            WHITE
+            WHITE.with_alpha(if *p == Map { 1. } else { o.opacity })
         };
         if img.color != color {
             img.color = color;

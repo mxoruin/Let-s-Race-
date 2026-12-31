@@ -74,7 +74,21 @@ pub fn atlas(images: &mut Assets<Image>) -> Handle<Image> {
                     _ => 0,
                 };
                 let at = 4 * ((tile / 3 * 128 + j) * 384 + tile % 3 * 128 + i);
-                pixels[at..at + 4].copy_from_slice(&[255, 255, 255, alpha]);
+                let rgba = match tile {
+                    0 if y < -0.8 && a < 0.042 && r < 0.96 => [218, 207, 159, 255],
+                    0 if (0.83..0.94).contains(&r) => [45, 49, 54, 243],
+                    0 if r < 0.21 => {
+                        if (a + y * 0.42).abs() < 0.042 && b < 0.125 {
+                            [218, 207, 159, 255]
+                        } else {
+                            [24, 26, 32, 255]
+                        }
+                    }
+                    0 if alpha == 58 => [13, 13, 15, 104],
+                    0 if alpha > 0 => [206, 206, 200, 255],
+                    _ => [255, 255, 255, alpha],
+                };
+                pixels[at..at + 4].copy_from_slice(&rgba);
             }
         }
     }

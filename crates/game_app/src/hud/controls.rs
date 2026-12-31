@@ -12,6 +12,7 @@ struct Finger {
 #[derive(Resource, Default)]
 pub struct Controls {
     fingers: [Finger; 10],
+    pub touched: u32,
     pub steer: f32,
 }
 impl Controls {
@@ -56,6 +57,7 @@ pub fn input(
         return;
     }
     let center = screen.center(Wheel);
+    c.touched = 0;
     for e in touches.read() {
         let pos = e.position / screen.scale;
         let v = pos - center;
@@ -77,6 +79,7 @@ pub fn input(
                         turn: 0.,
                     };
                 }
+                c.touched |= 1 << (p as u32);
                 if o.haptic || !matches!(p, Gas | Brake | Left | Right) {
                     settings::call("clickSound");
                 }

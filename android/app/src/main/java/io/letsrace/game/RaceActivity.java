@@ -2,10 +2,6 @@ package io.letsrace.game;
 
 import android.app.NativeActivity;
 import android.app.Dialog;
-import android.view.Gravity;
-import android.widget.FrameLayout;
-import android.widget.ProgressBar;
-import android.content.res.ColorStateList;
 import android.media.AudioManager;
 import android.hardware.*;
 import android.graphics.Color;
@@ -25,6 +21,16 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
     private volatile boolean haptic;
     private volatile int[] safe=new int[4];
     private Dialog loading;
+    private LoadingView loader;
+    private volatile int surface;
+    private int stage;
+    public int surfaceSize(){ return surface; }
+    public void loadingStage(int value) {
+        runOnUiThread(()->{
+            stage=Math.max(stage,value);
+            if(loader!=null) loader.progress(stage);
+        });
+    }
 
     private void showLoading() {
         loading = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
@@ -33,29 +39,25 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
         cover.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
         cover.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         cover.setWindowAnimations(0);
-        cover.setBackgroundDrawableResource(R.drawable.loading);
+        cover.setBackgroundDrawableResource(R.color.loading_background);
+        WindowManager.LayoutParams layout=cover.getAttributes();
+        layout.layoutInDisplayCutoutMode=Build.VERSION.SDK_INT>=30?
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS:
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        cover.setAttributes(layout);
+        if(Build.VERSION.SDK_INT>=30)cover.setDecorFitsSystemWindows(false);
         cover.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
             View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
-        FrameLayout root = new FrameLayout(this);
-        ProgressBar progress = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        progress.setIndeterminate(true);
-        progress.setIndeterminateTintList(ColorStateList.valueOf(0xffdacf9f));
-        float dp = getResources().getDisplayMetrics().density;
-        FrameLayout.LayoutParams placement = new FrameLayout.LayoutParams(
-            Math.round(132*dp), Math.round(6*dp), Gravity.CENTER);
-        progress.setTranslationY(24*dp);
-        root.addView(progress,placement);
-        loading.setContentView(root);
+        loader=new LoadingView(this,()->{
+            if(loading!=null){loading.dismiss();loading=null;loader=null;}
+        });
+        loading.setContentView(loader);
         loading.show();
+        loader.progress(stage);
     }
 
     public void garageReady() {
-        runOnUiThread(() -> {
-            if (loading != null) {
-                loading.dismiss();
-                loading = null;
-            }
-        });
+        loadingStage(100);
     }
 
     // Called from the Bevy app thread. Only touch the view hierarchy on the UI thread.
@@ -98,8 +100,8 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
     public void onAccuracyChanged(Sensor sensor,int accuracy){}
     public void onSensorChanged(SensorEvent event){
         int rotation=getWindowManager().getDefaultDisplay().getRotation();
-        float axis=rotation==1?-event.values[1]:rotation==3?event.values[1]:
-            rotation==2?event.values[0]:-event.values[0];
+        float axis=rotation==1?event.values[1]:rotation==3?-event.values[1]:
+            rotation==2?-event.values[0]:event.values[0];
         tilt=Math.round(tilt*.65f+Math.max(-1000,Math.min(1000,axis*190))*.35f);
     }
     @Override protected void onResume(){
@@ -119,6 +121,8 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
         audio=new GameAudio(this);
         sensors=getSystemService(SensorManager.class);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        getWindow().getDecorView().addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->
+            surface=((r-l)<<16)|(b-t));
         getWindow().getDecorView().setOnApplyWindowInsetsListener((v,insets)->{
             android.view.DisplayCutout c=insets.getDisplayCutout();
             safe=c==null?new int[4]:new int[]{c.getSafeInsetLeft(),c.getSafeInsetTop(),

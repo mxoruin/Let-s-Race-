@@ -36,6 +36,7 @@ struct Vehicle;
 #[bevy_main]
 fn main() {
     let mut app = App::new();
+    settings::loading(12);
     app.insert_resource(ClearColor(Color::srgb_u8(126, 199, 230)))
         .insert_resource(Time::<Fixed>::from_hz(HZ))
         .init_resource::<Session>()
@@ -49,12 +50,13 @@ fn main() {
         .add_systems(Update, rivals::draw)
         .add_systems(Startup, scenery::setup)
         .add_systems(FixedUpdate, simulate)
-        .add_systems(PreUpdate, settings::sync)
+        .add_systems(PreUpdate, (settings::resize, settings::sync).chain())
         .add_systems(Update, (follow, scenery::refresh))
         .add_systems(Last, (audio::update, settings::pace).chain());
     use bevy::render::{Render, RenderApp, RenderSet};
     app.sub_app_mut(RenderApp)
         .add_systems(Render, loading_complete.in_set(RenderSet::Cleanup));
+    settings::loading(30);
     app.run();
 }
 
@@ -63,9 +65,23 @@ fn loading_complete(
     views: Query<&bevy::render::camera::ExtractedCamera>,
     mut sent: Local<bool>,
     mut ready: Local<bool>,
+    mut progress: Local<i32>,
 ) {
     if *sent {
         return;
+    }
+    let total = cache.pipelines().count();
+    let waiting = cache.waiting_pipelines().count();
+    let stage = if views.is_empty() {
+        49
+    } else if total == 0 {
+        70
+    } else {
+        70 + 19 * total.saturating_sub(waiting) as i32 / total as i32
+    };
+    if stage > *progress {
+        settings::loading(stage);
+        *progress = stage;
     }
     if views.is_empty()
         || cache.pipelines().next().is_none()
@@ -78,6 +94,8 @@ fn loading_complete(
     if *ready {
         settings::call("garageReady");
         *sent = true;
+    } else {
+        settings::loading(97);
     }
     *ready = true;
 }
@@ -138,6 +156,9 @@ fn follow(
         b.3 = (b.3 + time.delta_secs() / 0.22).min(1.);
         let t = b.3 * b.3 * (3. - 2. * b.3);
         b.4 = b.0.lerp(eye, t);
+        if b.4.z.abs() < 2.4 && b.0.z > 3. {
+            b.4.y = b.4.y.max(1.48 * (1. - t) + eye.y * t);
+        }
         b.5 = b.1.lerp(target, t);
         (b.4, b.5)
     } else {

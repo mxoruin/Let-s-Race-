@@ -86,12 +86,14 @@ fn input(
     touch: Res<Touches>,
     mut gestures: EventReader<bevy::input::touch::TouchInput>,
     mut swipe: Local<Option<(u64, f32)>>,
+    mut settings_finger: Local<Option<u64>>,
     panels: Query<&Panel>,
     mut s: ResMut<Session>,
     options: Res<settings::Options>,
 ) {
     s.controls = default();
     if !window.focused {
+        *settings_finger = None;
         if s.phase == Driving {
             s.phase = Paused;
         }
@@ -118,7 +120,7 @@ fn input(
         }
         if let Some((id, last)) = *swipe {
             if event.id == id {
-                s.orbit -= (event.position.x - last) / size.x * 5.;
+                s.orbit += (event.position.x - last) / size.x * 5.;
                 *swipe = match event.phase {
                     TouchPhase::Canceled | TouchPhase::Ended => None,
                     _ => Some((id, event.position.x)),
@@ -127,14 +129,21 @@ fn input(
         }
     }
     if phase == Driving {
+        *settings_finger = None;
         return;
+    }
+    for finger in touch.iter_just_pressed() {
+        if hit(finger.position()) == Some(Settings) {
+            *settings_finger = Some(finger.id());
+        }
     }
     let action = touch.iter_just_pressed().find_map(|f| hit(f.position()));
     let open = touch
         .iter_just_released()
-        .any(|f| hit(f.start_position()) == Some(Settings) && hit(f.position()) == Some(Settings));
+        .any(|f| Some(f.id()) == *settings_finger && hit(f.position()) == Some(Settings));
 
     if open {
+        *settings_finger = None;
         settings::call("showSettings");
         return;
     }
@@ -163,7 +172,6 @@ fn input(
 fn display(
     time: Res<Time<Real>>,
     mut fade: Local<f32>,
-    window: Single<&Window>,
     s: Res<Session>,
     mut panels: Query<(&Panel, &mut Node, &mut BackgroundColor, &mut Transform)>,
     mut labels: Query<(&Item, &mut Text, &mut TextColor)>,
@@ -203,13 +211,16 @@ fn display(
         if !visible(*i, s.phase) {
             continue;
         }
-        let color = if active(*i) {
+        let mut color = if active(*i) {
             Color::BLACK
         } else if *i == Circuit {
             ACCENT
         } else {
             Color::WHITE
         };
+        if s.phase == Paused {
+            color = color.with_alpha(*fade);
+        }
         if fg.0 != color {
             fg.0 = color;
         }

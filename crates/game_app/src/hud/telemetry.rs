@@ -33,6 +33,29 @@ pub fn collect(
         *samples = (0., 0);
     }
 }
+pub fn tachometer(
+    data: Res<Data>,
+    mut last: Local<Option<usize>>,
+    mut segments: Query<(&Segment, &mut BackgroundColor)>,
+) {
+    let lit = (data.rpm * 15.).round() as usize;
+    if *last == Some(lit) {
+        return;
+    }
+    *last = Some(lit);
+    for (Segment(i), mut bg) in &mut segments {
+        let c = if *i >= lit {
+            EDGE
+        } else if *i >= 13 {
+            WHITE
+        } else {
+            GOLD
+        };
+        if bg.0 != c {
+            bg.0 = c;
+        }
+    }
+}
 pub fn readouts(
     s: Res<Session>,
     d: Res<Data>,
