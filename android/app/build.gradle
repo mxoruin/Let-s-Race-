@@ -4,6 +4,11 @@ android {
     compileSdk 34
     ndkVersion '27.2.12479018'
     buildFeatures { buildConfig true }
+    // Let PackageManager extract the native library instead of mapping it from the APK.
+    packaging { jniLibs { useLegacyPackaging = true } }
+    if (System.getenv('INJECT_PREVIEW_TOKEN') == '1') {
+        sourceSets.release.assets.srcDir(layout.buildDirectory.dir('previewAssets'))
+    }
     defaultConfig {
         new XmlSlurper().parse(file('src/main/res/values/colors.xml')).color.each { token ->
             def hex = token.text().substring(1)

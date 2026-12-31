@@ -1,3 +1,9 @@
+## 0.1.24 • Android installer compatibility
+
+- Android extracts the compressed ARM64 library during installation. Allow extra free storage for extraction.
+- Gradle now packages preview assets directly. The package ID and signing key are unchanged so existing installs can update in place.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.23 • Wet road and headlight performance
 
 - Cache the ground beam profile and use a repeating wet surface lookup shared with tyre audio. Skip rain calculations outside visible streaks.
