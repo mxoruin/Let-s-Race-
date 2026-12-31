@@ -1,6 +1,6 @@
 # Let's Race
 
-Offline Android circuit racer. Use the garage arrows to switch between the BMW M4, Lamborghini Aventador and Bugatti Chiron. Swipe to orbit, choose a paint finish and start a time trial at Pine Ridge. See [the full product plan](docs/PRD.md) for future milestones.
+Android circuit racer with offline play. The connected preview downloads the BMW M4 Widebody, Lamborghini Countach and Bugatti Divo on first launch (about 49 MB). Swipe to orbit, choose a paint finish and start a time trial at Pine Ridge. See [the full product plan](docs/PRD.md) for future milestones.
 
 ## Play the preview
 
@@ -10,7 +10,7 @@ Automatic transmission reverses when you hold the brake at rest. In manual mode 
 
 Controls offers Classic, Mirrored and Compact layouts, plus size, opacity, horizontal inset and vertical offset. Enable the FPS counter under Graphics. Audio uses the media stream. Master, engine, effects and environment levels are independent.
 
-The cars are original procedural interpretations, with a shared handling model and collision footprint. The last car and paint selection are saved locally.
+The built-in fallback cars are original procedural interpretations, with a shared handling model and collision footprint. The last car and paint selection are saved locally.
 
 ## Project map
 
@@ -20,7 +20,7 @@ The cars are original procedural interpretations, with a shared handling model a
 
 - `crates/game_core` models the course in meters, the car's speed and lateral motion, boundary drag and lap clock. It has no graphics dependencies.
 - `crates/game_app` composes Bevy systems, the fixed 60 Hz simulation, cameras, procedural meshes and touch UI. The simulation rate is independent of the display frame rate. The HUD uses a single generated icon atlas, persistent nodes, per-finger capture and live telemetry. The audio bridge sends driving data to an Android AudioTrack mixer.
-- `android` hosts the native library in an immersive landscape NativeActivity. Its Android settings dialog uses platform widgets, animation and private SharedPreferences. Bevy opens the dialog via JNI and reads applied values on focus gain. It requests no network permission.
+- `android` hosts the native library in an immersive landscape NativeActivity. Its Android settings dialog uses platform widgets, animation and private SharedPreferences. Bevy opens the dialog via JNI and reads applied values on focus gain. The app requests internet and connectivity access for garage updates.
 - `scripts` packages, aligns, signs, verifies and publishes previews. Keys live outside source control.
 
 The launch overlay uses Android Canvas so it can animate before the first Vulkan frame. The counter tracks weighted startup milestones, including pipeline readiness, and reaches 100 when the garage renderer is ready. Joke messages are local strings. The game makes no downloads during loading.
@@ -45,3 +45,17 @@ Run init-key once for a new signing identity. Back up the private directory at `
 ## Publish from the development VM
 
 Commit reviewed changes, then run `scripts/publish.sh N` with the next unused integer build number. This runs the build and verification checks, tests launch on the connected ADB device, pushes the exact commit to main and creates a GitHub pre-release with the signed APK. Requires git write access and an authenticated GitHub CLI. Reserve stable releases for the full acceptance criteria in the PRD.
+
+## Downloadable garage
+
+The preview checks the v1 manifest at https://race.hiotaku.in and caches verified files in app-private storage. Partial transfers resume on retry. The garage uses the three known model IDs. The renderer simplifies the selected GLB into one mesh and samples base textures into vertex colors. New IDs need a garage slot and orientation check.
+
+For a connected preview build, store the asset API key as a single line in `$RACE_KEY_DIR/asset-token` (default directory `~/.config/lets-race`) and set `INJECT_PREVIEW_TOKEN=1` when running the build script. The key can be extracted from the resulting APK. Use only a public, download-only development credential. Without injection, select Play offline for the built-in garage.
+
+### Model credits
+
+- BMW M4 Widebody by [vecarz](https://www.vecarz.com), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Repacked glTF and 18 textures into a GLB.
+- 2019 Bugatti Divo by Ddiaz Design, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- 2021 Lamborghini Countach LPI 800-4 by Lexyc16, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
+
+All three models are for non-commercial use. Their respective licenses apply to the in-game models, including mesh simplification and paint changes.

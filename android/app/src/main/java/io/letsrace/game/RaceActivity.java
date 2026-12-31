@@ -24,11 +24,75 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
     private LoadingView loader;
     private volatile int surface;
     private int stage;
+    private volatile String catalog="";
+    private boolean carReady;
+    private Thread worker;
+    private android.app.AlertDialog prompt;
+    public String assetCatalog(){return catalog;}
+    public void modelReady(){
+        runOnUiThread(()->{
+            carReady=true;
+            if(loader!=null)loader.progress(stage);
+        });
+    }
+    private void report(String label,long bytes,long total){
+        runOnUiThread(()->{
+            if(loader!=null && !carReady)loader.transfer(label,bytes,total);
+        });
+    }
+    private void startSync(){
+        worker=new Thread(()->{
+            String token="";
+            try(java.io.InputStream in=getAssets().open("asset-token")){
+                token=new java.io.BufferedReader(new java.io.InputStreamReader(in)).readLine().trim();
+            }catch(Exception ignored){}
+            AssetStore store=new AssetStore(new java.io.File(getNoBackupFilesDir(),"garage-v1"),token,
+                this::report,url->(java.net.HttpURLConnection)url.openConnection());
+            report("Checking offline garage",0,0);
+            final String offline=store.local();
+            try{
+                android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
+                if(cm.getActiveNetwork()==null)throw new AssetStore.Failure("No internet connection");
+                publish(store.sync());
+            }catch(InterruptedException stopped){
+                Thread.currentThread().interrupt();
+            }catch(Exception failure){
+                if(Thread.currentThread().isInterrupted())return;
+                String reason=failure instanceof AssetStore.Failure?failure.getMessage():"Could not update garage";
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing())return;
+                    if(!offline.equals("{}")){
+                        android.widget.Toast.makeText(this,reason+" · Using saved cars",android.widget.Toast.LENGTH_SHORT).show();
+                        publish(offline);
+                        return;
+                    }
+                    prompt=new android.app.AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert)
+                        .setTitle("Car download").setMessage(reason+". Retry or drive the built-in cars for now.")
+                        .setCancelable(false).setPositiveButton("Retry",(d,i)->startSync())
+                        .setNegativeButton("Play offline",(d,i)->publish(offline)).show();
+                });
+            }
+        },"garage-sync");
+        worker.start();
+    }
+    private void publish(String paths){
+        report("Preparing garage",0,0);
+        catalog=paths;
+    }
+    public void credits(){
+        runOnUiThread(()->{
+            if(isDestroyed()||isFinishing())return;
+            prompt=new android.app.AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Car credits · Non-commercial")
+                .setMessage("BMW M4 Widebody | www.vecarz.com — vecarz, CC BY-NC-SA 4.0. Repacked with 18 textures.\n\n2019 Bugatti Divo — Ddiaz Design, CC BY-NC-SA 4.0.\n\n2021 Lamborghini Countach LPI 800-4 — Lexyc16, CC BY-NC 4.0.\n\nIn-game changes include scaling, lighting, paint and impact deformation. Same licenses apply.\nhttps://creativecommons.org/licenses/by-nc-sa/4.0/\nhttps://creativecommons.org/licenses/by-nc/4.0/")
+                .setPositiveButton("Close",null).show();
+        });
+    }
     public int surfaceSize(){ return surface; }
     public void loadingStage(int value) {
         runOnUiThread(()->{
             stage=Math.max(stage,value);
-            if(loader!=null) loader.progress(stage);
+            if(loader!=null && carReady) loader.progress(stage);
         });
     }
 
@@ -53,7 +117,7 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
         });
         loading.setContentView(loader);
         loading.show();
-        loader.progress(stage);
+        loader.progress(0);
     }
 
     public void garageReady() {
@@ -114,6 +178,8 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
         sensors.unregisterListener(this);tilt=0;audio.pause();super.onPause();
     }
     @Override protected void onDestroy() {
+        if(worker!=null)worker.interrupt();
+        if(prompt!=null)prompt.dismiss();
         if (loading != null) loading.dismiss();
         if (settings != null) settings.dismiss();
         audio.destroy();
@@ -146,6 +212,7 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
         immersive();
         if (Build.VERSION.SDK_INT >= 31) getSplashScreen().setOnExitAnimationListener(screen -> screen.remove());
         showLoading();
+        startSync();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {

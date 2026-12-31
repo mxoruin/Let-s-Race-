@@ -1,4 +1,5 @@
 mod audio;
+mod fleet;
 mod hud;
 mod pause;
 mod scenery;
@@ -30,6 +31,8 @@ struct Session {
     orbit: f32,
     paint: usize,
     model: usize,
+    preparing: bool,
+    imported: bool,
     camera: usize,
 }
 
@@ -57,7 +60,8 @@ fn main() {
         .add_systems(Startup, settings::restore_garage)
         .add_systems(FixedUpdate, simulate)
         .add_systems(PreUpdate, (settings::resize, settings::sync).chain())
-        .add_systems(Update, (follow, scenery::refresh))
+        .init_resource::<fleet::Fleet>()
+        .add_systems(Update, (follow, (fleet::load, scenery::refresh).chain()))
         .add_systems(Last, (audio::update, settings::pace).chain());
     use bevy::render::{Render, RenderApp, RenderSet};
     app.sub_app_mut(RenderApp)

@@ -204,3 +204,25 @@ pub fn save_garage(session: &crate::Session) {
         warn!("Garage save: {e}");
     }
 }
+pub fn asset_catalog() -> Option<String> {
+    let app = bevy::window::ANDROID_APP.get()?;
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
+    let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
+    let mut env = vm.attach_current_thread().ok()?;
+    let result = env.with_local_frame(4, |env| -> jni::errors::Result<String> {
+        let obj = env
+            .call_method(&activity, "assetCatalog", "()Ljava/lang/String;", &[])?
+            .l()?;
+        let string = jni::objects::JString::from(obj);
+        let value = env.get_string(&string)?.into();
+        Ok(value)
+    });
+    match result {
+        Ok(s) if s.is_empty() => None,
+        Ok(s) => Some(s),
+        Err(_) => {
+            let _ = env.exception_clear();
+            Some("{}".into())
+        }
+    }
+}

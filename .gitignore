@@ -7,3 +7,5 @@ jniLibs/
 *.jks
 *.keystore
 *.env
+asset-token
+*.part

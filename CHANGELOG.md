@@ -1,3 +1,10 @@
+## 0.1.15 • Downloadable garage preview
+
+- First launch downloads about 49 MB of GLBs. Retry interrupted transfers or use the built-in garage offline. Verified models stay available offline.
+- Switch between the BMW M4 Widebody by vecarz, 2019 Bugatti Divo by Ddiaz Design (both CC BY-NC-SA 4.0) and 2021 Lamborghini Countach LPI 800-4 by Lexyc16 (CC BY-NC 4.0). Non-commercial use only.
+- Mobile meshes use simplified geometry and vertex colors. Paint and collision damage remain available.
+- This preview contains an extractable shared asset credential.
+
 ## 0.1.14 • Three-car garage
 
 - Choose a BMW M4, Lamborghini Aventador or Bugatti Chiron with the garage arrows. Swipe to orbit and tap Paint to change the finish. The last selection is saved on the device.

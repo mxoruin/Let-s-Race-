@@ -61,7 +61,18 @@ final class LoadingView extends View {
         setContentDescription("Let's Race. Loading");
     }
 
+    private String transfer;
+    void transfer(String status,long bytes,long total){
+        transfer=status;
+        if(total>0){
+            int percent=(int)(100.0*bytes/total);
+            target=Math.min(99,percent);
+            transfer+=String.format(java.util.Locale.ROOT,"   %.1f / %.1f MB   %d%%",bytes/1e6,total/1e6,percent);
+        }
+        postInvalidateOnAnimation();
+    }
     void progress(int value){
+        if(value==100)transfer=null;
         target=Math.max(target,Math.min(100,value));
         postInvalidateOnAnimation();
     }
@@ -164,7 +175,7 @@ final class LoadingView extends View {
         float margin=Math.max(w*.023f,right);
         float y=barY-.011f*w-row/2+4*(1-opacity);
         float size=Math.max(8*getResources().getDisplayMetrics().density,.0082f*w);
-        if((target==100 && finished==0)||(target<100&&t>1500L*(nextMessage+1)&&nextMessage<messages.length)){
+        if(transfer==null&&((target==100 && finished==0)||(target<100&&t>1500L*(nextMessage+1)&&nextMessage<messages.length))){
             outgoing=message;
             message=target==100?"Let's Race!":messages[nextMessage++];
             messageAt=now;
@@ -182,7 +193,9 @@ final class LoadingView extends View {
         }
         c.save();c.clipRect(0,y-row/2,w,y+row/2);
         font(size,.06f,Paint.Align.LEFT);
-        roll(c,outgoing,message,Math.max(w*.023f,left),y,(now-messageAt)/450f,opacity);
+        color(STATUS,opacity);
+        if(transfer!=null)c.drawText(transfer,Math.max(w*.023f,left),baseline(y),ink);
+        else roll(c,outgoing,message,Math.max(w*.023f,left),y,(now-messageAt)/450f,opacity);
         ink.setTextAlign(Paint.Align.RIGHT);color(STATUS,opacity);
         c.drawText("%",w-margin,baseline(y),ink);
         float pitch=Math.max(size*.75f,w*.0058f);

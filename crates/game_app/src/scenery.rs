@@ -65,15 +65,35 @@ pub fn refresh(
     options: Res<settings::Options>,
     s: Res<Session>,
     mut car: Single<&mut Mesh3d, (With<Vehicle>, Without<Track>)>,
-    mut paint: Local<(usize, usize, [f32; 4])>,
+    fleet: Res<crate::fleet::Fleet>,
+    mut paint: Local<(usize, usize, [f32; 4], bool)>,
     mut mesh: Single<&mut Mesh3d, With<Track>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut previous: Local<Option<(bool, usize)>>,
     mut surfaces: ResMut<Assets<Surface>>,
     material: Single<&MeshMaterial3d<Surface>, With<Track>>,
 ) {
-    if *paint != (s.model, s.paint, s.car.dents) {
-        let mut body = cars::build(s.model, s.paint);
+    if !s.preparing && *paint != (s.model, s.paint, s.car.dents, s.imported) {
+        let mut body = if let Some(model) = &fleet.active {
+            let mut colors = model.colors.clone();
+            if s.paint != 0 {
+                let [r, g, b] = if s.paint == 1 {
+                    [0.9, 0.045, 0.012]
+                } else {
+                    [0.86, 0.93, 1.]
+                };
+                for &(i, l) in &model.paint {
+                    colors[i] = [r * l, g * l, b * l, 2.];
+                }
+            }
+            Batch {
+                points: model.points.clone(),
+                indices: model.indices.clone(),
+                colors,
+            }
+        } else {
+            cars::build(s.model, s.paint)
+        };
         for ([x, y, z], color) in body.points.iter_mut().zip(body.colors.iter_mut()) {
             if *y < 0.08 || y.abs() > 1.12 {
                 continue;
@@ -93,7 +113,7 @@ pub fn refresh(
             }
         }
         car.0 = meshes.add(body.mesh());
-        *paint = (s.model, s.paint, s.car.dents);
+        *paint = (s.model, s.paint, s.car.dents, s.imported);
     }
     let grid = s.phase == Phase::Grid;
     let wanted = game_core::window(s.car.meters);

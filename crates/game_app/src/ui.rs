@@ -15,6 +15,7 @@ impl Plugin for RaceUi {
 }
 #[derive(Component, Clone, Copy, PartialEq)]
 pub(super) enum Item {
+    Credits,
     Brand,
     Circuit,
     Title,
@@ -35,6 +36,7 @@ pub(super) struct Panel(Item, [f32; 4]);
 
 fn layout(mut commands: Commands) {
     for (item, rect, size) in [
+        (Credits, [4., 19., 18., 9.], 12.),
         (Brand, [4., 6., 22., 10.], 21.),
         (Circuit, [4., 83., 24., 11.], 12.),
         (Title, [77., 21., 20., 9.], 16.),
@@ -76,7 +78,7 @@ fn layout(mut commands: Commands) {
 }
 fn visible(i: Item, p: Phase) -> bool {
     match i {
-        Paint | Stats | Previous | Next => p == Grid,
+        Credits | Paint | Stats | Previous | Next => p == Grid,
         Garage => p == Finish,
         Brand | Circuit | Title | Start | Settings => matches!(p, Grid | Finish),
     }
@@ -163,7 +165,11 @@ pub(super) fn input(
     if action.is_some() {
         settings::call("clickSound");
     }
+    if s.preparing {
+        return;
+    }
     match action {
+        Some(Credits) => settings::call("credits"),
         Some(Paint | Previous | Next) => {
             if action == Some(Paint) {
                 s.paint = (s.paint + 1) % 3;
@@ -239,14 +245,20 @@ fn display(
         }
         let text = match i {
             Settings => "SETTINGS",
+            Credits => "CAR CREDITS",
             Brand => "LET'S RACE",
             Circuit => "PINE RIDGE  8.45 KM",
             Garage => "GARAGE",
             Previous => "<",
             Next => ">",
+            Stats if s.imported => fleet::BADGES[s.model],
             Stats => scenery::cars::BADGES[s.model],
             Paint => [
-                scenery::cars::PAINTS[s.model],
+                if s.imported {
+                    "PAINT   /   ORIGINAL   >"
+                } else {
+                    scenery::cars::PAINTS[s.model]
+                },
                 "PAINT   /   EMBER   >",
                 "PAINT   /   ICE   >",
             ][s.paint],
@@ -260,6 +272,7 @@ fn display(
                 }
                 _ => scenery::cars::BRANDS[s.model],
             },
+            Start if s.preparing => "LOADING",
             Start => match s.phase {
                 Finish => "RETRY   >",
                 _ => "START   >",

@@ -10,7 +10,16 @@ cargo test --locked -p game_core
 cargo ndk -t arm64-v8a -p 29 -o android/app/src/main/jniLibs build --locked -p game_app --lib --release
 (cd android && ./gradlew :app:assembleRelease)
 mkdir -p dist/release
-zipalign -P 16 -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk dist/aligned.apk
+unsigned=android/app/build/outputs/apk/release/app-release-unsigned.apk
+# Explicit opt-in only. This preview credential is extractable from the APK.
+if [[ ${INJECT_PREVIEW_TOKEN:-0} == 1 ]]; then
+    cp "$unsigned" dist/preview-unsigned.apk
+    unsigned=dist/preview-unsigned.apk
+    python3 -c 'import sys,zipfile
+with zipfile.ZipFile(sys.argv[1],"a") as apk:
+    apk.write(sys.argv[2],"assets/asset-token")' "$unsigned" "$keydir/asset-token"
+fi
+zipalign -P 16 -f 4 "$unsigned" dist/aligned.apk
 apksigner sign --ks "$keydir/preview.jks" --ks-pass "file:$keydir/password" --out "$apk" dist/aligned.apk
 apksigner verify --verbose "$apk"
 zipalign -c -P 16 4 "$apk"

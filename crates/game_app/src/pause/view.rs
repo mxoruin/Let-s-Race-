@@ -434,6 +434,7 @@ pub(super) fn details(
                     a *= 0.4;
                 }
                 let label = match p {
+                    CarName if s.imported => crate::fleet::NAMES[s.model],
                     CarName => crate::scenery::cars::NAMES[s.model],
                     Question => {
                         if restart {

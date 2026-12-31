@@ -9,3 +9,5 @@ crate-type = ["cdylib"]
 jni = "=0.21.1"
 game_core = { path = "../game_core" }
 bevy = { version = "=0.16.1", default-features = false, features = ["std","android-native-activity","bevy_winit","bevy_pbr","bevy_ui","default_font","multi_threaded","bevy_log","bevy_state","tonemapping_luts","zstd"] }
+garage_model = { path = "../garage_model" }
+serde_json = "1"
