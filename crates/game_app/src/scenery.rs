@@ -113,9 +113,7 @@ pub fn refresh(
             } else {
                 model
             };
-            if s.paint == 1 {
-                source_normals = Some(&model.normals);
-            }
+            source_normals = Some(&model.normals);
             let mut colors = model.colors.clone();
             if s.paint != 0 {
                 let [r, g, b] = if s.paint == 1 {
@@ -154,7 +152,7 @@ pub fn refresh(
             }
         }
         let lamp_coords: Vec<[f32; 2]> = body.points.iter().map(|&[x, _, z]| [x, z]).collect();
-        let geometry = if s.paint == 1 {
+        let geometry = {
             // Object-space flake coordinates stay glued to the metal as the car turns.
             let uv: Vec<[f32; 2]> = body
                 .points
@@ -170,8 +168,6 @@ pub fn refresh(
                 mesh.compute_normals();
             }
             mesh
-        } else {
-            body.mesh()
         };
         car.0 = meshes.add(geometry.with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, lamp_coords));
         *paint = (s.model, s.paint, s.car.dents, s.imported, race);
@@ -358,7 +354,19 @@ fn circuit(
                 [p(i, w, h), p(i, u, v), p(i + 1, u, v), p(i + 1, w, h)],
                 c,
                 1.,
-            )
+            );
+            let tag = if c == 0x797477 {
+                5.
+            } else if c == 0x666569 {
+                1.5
+            } else if h != v {
+                2.
+            } else {
+                1.
+            };
+            for color in b.colors.iter_mut().rev().take(4) {
+                color[3] = tag;
+            }
         };
         strip(-7., 0., 7., 0., 0x57595c);
         if i % 4 == 0 {
@@ -492,7 +500,10 @@ pub fn setup(
     mut images: ResMut<Assets<Image>>,
 ) {
     let beams = crate::weather::Beams::new(&device);
+    let finishes = images.add(crate::weather::finishes());
+    commands.insert_resource(crate::weather::FinishMaps(finishes.clone()));
     let paint = mats.add(Surface {
+        finishes,
         layer: Layer::Vehicle,
         outdoors: 0.,
         cracks: images.add(cliffs::normal_map()),

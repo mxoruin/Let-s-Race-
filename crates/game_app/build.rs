@@ -1,6 +1,13 @@
 use std::{env, fs, path::PathBuf};
 mod bake;
+mod materials;
 fn main() {
+    println!("cargo:rerun-if-changed=materials.rs");
+    fs::write(
+        PathBuf::from(env::var("OUT_DIR").unwrap()).join("surfaces.bin"),
+        materials::bake(),
+    )
+    .unwrap();
     bake::run(&PathBuf::from(env::var("OUT_DIR").unwrap()));
     let path = "../../android/app/src/main/res/values/colors.xml";
     println!("cargo:rerun-if-changed={path}");

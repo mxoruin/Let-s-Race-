@@ -1,3 +1,6 @@
+#import race::finish::{specular,tangent,relief}
+@group(2) @binding(18) var maps:texture_2d_array<f32>;
+@group(2) @binding(19) var filtering:sampler;
 #import bevy_pbr::forward_io::VertexOutput
 #import bevy_pbr::mesh_view_bindings::{view, globals}
 #import bevy_pbr::shadows::fetch_directional_shadow
@@ -83,11 +86,28 @@ fn headlights(pos:vec3<f32>)->vec3<f32>{
 
 #ifdef CAR_BODY
 #ifdef VERTEX_UVS_A
-fn ember(in:VertexOutput,dir:vec3<f32>,footprint:f32)->vec3<f32>{
+fn ember(in:VertexOutput,dir:vec3<f32>,footprint:f32,dx:vec2<f32>,dy:vec2<f32>)->vec3<f32>{
     let clearcoat=1.0;
     let clearcoatRoughness=0.05;
-    let baseRoughness=0.34;
-    let n=normalize(in.world_normal);
+    let m=in.uv_b;
+    let height=(in.uv.x-m.x)/0.73;
+    let uv=in.uv*2.;
+    let surface=textureSampleGrad(maps,filtering,uv,13,dx*2.,dy*2.);
+    let coat=textureSampleGrad(maps,filtering,uv,12,dx*2.,dy*2.);
+    // Door shut lines on the flanks, bonnet and boot seams on horizontal panels.
+    let x=abs(m.x);
+    let side=smoothstep(0.74,0.86,x)*smoothstep(0.18,0.29,height)*(1.-smoothstep(0.84,1.,height));
+    let door=min(abs(m.y+0.74+0.13*height),abs(m.y-0.69-0.09*height));
+    let hood=abs(x-0.64+0.065*(abs(m.y)-1.));
+    let seam=min(door+1.-side,hood+1.-smoothstep(0.85,1.08,abs(m.y))+1.-smoothstep(0.48,0.62,height));
+    let width=max(0.001,footprint*0.36);
+    let gap=(1.-smoothstep(0.,width+0.003,seam))*min(1.,0.005/width);
+    let edge=max(1.-smoothstep(0.,0.045,seam),smoothstep(0.79,1.,x));
+    let wear=edge*(1.-smoothstep(0.45,0.79,coat.a));
+    let mud=(1.-smoothstep(0.1,0.63,height))*(0.14+0.42*noise(in.uv*8.));
+    let baseRoughness=clamp(surface.z+mud+wear*0.2,0.05,1.);
+    let smoothN=normalize(in.world_normal);
+    let n=relief(smoothN,tangent(smoothN),surface.xy);
     let nv=clamp(abs(dot(n,dir)),0.,1.);
     let fresnel=0.04+0.96*pow(1.-nv,5.);
     let reflected=reflect(dir,n);
@@ -104,13 +124,15 @@ fn ember(in:VertexOutput,dir:vec3<f32>,footprint:f32)->vec3<f32>{
     }
     let grain=hash(floor(in.uv*480.));
     let flake=(smoothstep(0.82,1.,grain)-0.09)*(1.-smoothstep(0.002,0.009,footprint));
-    let metallic=0.32+0.19*flake;
-    let pigment=in.color.rgb;
+    let metallic=select(0.,1.,wear>0.54 || flake>0.66);
+    var pigment=min(in.color.rgb*coat.rgb*1.45,vec3<f32>(0.8));
+    pigment=mix(pigment,vec3<f32>(0.47,0.46,0.43),wear);
+    pigment=mix(pigment,vec3<f32>(0.115,0.078,0.056),mud);
     let f0=mix(vec3<f32>(0.04),pigment,metallic);
     let base=pigment*(0.66+ibl(n,3.)*0.85)*(0.94-0.35*metallic)+broad*f0*(1.-baseRoughness)*(0.48+0.45*flake);
     let weight=clearcoat*fresnel*(1.-clearcoatRoughness*0.5);
     let gloss=sharp*weight;
-    return base*(1.-weight)+gloss/(1.+gloss*0.72);
+    return (base*(1.-weight)*surface.a+gloss/(1.+gloss*0.72)*(1.-mud))*(1.-gap*0.85);
 }
 #endif
 #endif
@@ -122,11 +144,17 @@ fn shade(in:VertexOutput) -> vec4<f32> {
     let face=normalize(cross(dpdx(pos),dpdy(pos)));
     let normal=select(-face,face,dot(face,dir)<0.);
     let sun=solar.xyz;
+    let axis=tangent(normal);
+    let metres=vec2<f32>(dot(pos,axis),dot(pos,cross(normal,axis)));
+    let du=dpdx(metres);
+    let dv=dpdy(metres);
 #ifdef CAR_BODY
 #ifdef VERTEX_UVS_A
-    let footprint=length(fwidth(in.uv));
-    if in.color.a>3.5 {
-        return vec4<f32>(ember(in,dir,footprint),1.);
+    let dx=dpdx(in.uv);
+    let dy=dpdy(in.uv);
+    let footprint=length(abs(dx)+abs(dy));
+    if in.color.a>3.5 || (in.color.a>1.5 && in.color.a<2.5) {
+        return vec4<f32>(ember(in,dir,footprint,dx,dy),1.);
     }
 #endif
 #ifdef VERTEX_UVS_B
@@ -136,15 +164,18 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         return vec4<f32>(vec3<f32>(3.6,4.4,5.3)*(1.-smoothstep(0.015,0.038,abs(line)))+in.color.rgb,1.);
     }
 #endif
-    if in.color.a>1.5 {
-        let reflected=reflect(dir,normal);
-        let rim=pow(1.-clamp(abs(dot(dir,normal)),0.,1.),4.);
-        let glass=in.color.a>2.5;
-        let reflection=environment(reflected,select(0.34,0.05,glass));
-        let base=in.color.rgb*(0.56+0.8*ibl(normal,3.)+0.35*max(dot(normal,sun),0.)*sunlight.rgb);
-        return vec4<f32>(base+reflection*(0.06+0.29*rim),1.);
-    }
-#endif
+    let glass=in.color.a>2.5;
+    let layer=select(4,8,glass);
+    let tile=textureSampleGrad(maps,filtering,in.uv,layer,dx,dy);
+    let detail=textureSampleGrad(maps,filtering,in.uv,layer+1,dx,dy);
+    let trimN=relief(normal,tangent(normal),detail.xy);
+    let rim=pow(1.-saturate(abs(dot(dir,trimN))),5.);
+    let reflection=environment(reflect(dir,trimN),detail.z);
+    let dirt=(1.-smoothstep(0.05,0.52,(in.uv.x-in.uv_b.x)/0.73))*0.22;
+    let tint=select(in.color.rgb*tile.rgb*1.45,in.color.rgb*0.65+tile.rgb*0.35,glass);
+    let trim=mix(min(tint,vec3<f32>(0.8)),vec3<f32>(0.09,0.061,0.042),dirt);
+    return vec4<f32>(trim*(0.56+0.8*ibl(trimN,3.))*detail.a+reflection*(0.05+0.38*rim)*(1.-detail.z),1.);
+#else
     if outdoors<0.5 {
         var light=vec3<f32>(0.84)+ibl(normal,3.)*0.42;
 #ifdef BACKDROP
@@ -161,7 +192,15 @@ fn shade(in:VertexOutput) -> vec4<f32> {
             light*=0.16+0.84*smoothstep(0.65,1.25,max(footprint.x,footprint.y));
         }
 #endif
-        return vec4<f32>(in.color.rgb*light,1.);
+        let slab=pos.y<0.002 || all(abs(in.color.rgb-vec3<f32>(0.25,0.21,0.16))<vec3<f32>(0.035));
+        let layer=select(4,2,slab);
+        let scale=select(1.,1./2.4,slab);
+        let base=textureSampleGrad(maps,filtering,metres*scale,layer,du*scale,dv*scale);
+        let detail=textureSampleGrad(maps,filtering,metres*scale,layer+1,du*scale,dv*scale);
+        let n=relief(normal,axis,detail.xy);
+        let paint=min(in.color.rgb*base.rgb*select(1.45,3.4,slab),vec3<f32>(0.8));
+        let gloss=environment(reflect(dir,n),detail.z)*(1.-detail.z)*0.065;
+        return vec4<f32>(paint*light*detail.a+gloss,1.);
     }
     let d=distance(dir,sun);
     let haze=mix(vec3<f32>(0.19,0.20,0.26),sunlight.rgb*0.62,exp(-3.*d));
@@ -181,23 +220,40 @@ fn shade(in:VertexOutput) -> vec4<f32> {
 #endif
 #ifdef COURSE_SURFACE
 #ifndef VERTEX_TANGENTS
-        if in.color.a<0.75 {
-            // Asphalt strips are horizontal. Reuse the upward sky probe instead
-            // of computing a different derivative-based direction per fragment.
-            shading_normal=vec3<f32>(0.,1.,0.);
-            asphalt=true;
-            // Anchor wet areas in track space, with small ripples breaking up the glint.
+        let tag=in.color.a;
+        asphalt=tag<0.75;
+        let paving=tag>4.5;
+        let shoulder=tag>1.25 && tag<1.75;
+        let rail=tag>1.75 && tag<2.25;
+        let layer=select(select(select(4,2,shoulder),10,paving),6,asphalt);
+        let scale=select(select(select(1.,1./2.4,shoulder),1./1.6,paving),0.5,asphalt);
+        let tile=textureSampleGrad(maps,filtering,metres*scale,layer,du*scale,dv*scale);
+        let detail=textureSampleGrad(maps,filtering,metres*scale,layer+1,du*scale,dv*scale);
+        shading_normal=relief(normal,axis,detail.xy);
+        let stains=noise(metres*0.134);
+        var rough=detail.z;
+        color=select(min(color*tile.rgb*1.45,vec3<f32>(0.8)),tile.rgb,asphalt || shoulder || paving);
+        color*=detail.a*(0.86+0.14*stains);
+        if rail{
+            let streak=noise(metres*vec2<f32>(4.,0.67));
+            let rust=smoothstep(0.52,0.88,streak)*(1.-smoothstep(0.,0.38,1.-fract(pos.y/0.24)));
+            color=mix(color,vec3<f32>(0.19,0.061,0.018),rust*0.62);
+            color*=0.69+0.31*smoothstep(0.,0.45,pos.y);
+            rough+=0.18*rust;
+        }
+        if asphalt{
             let p=pos.xz;
-            let grain=textureLoad(lattice,vec2<i32>(floor(p*46.)) & vec2<i32>(511),0).r;
             let wet=smoothstep(0.51,0.69,noise(p*0.39)*0.76+noise(p*2.7)*0.24);
-            color*= (0.78+0.36*grain)*(1.-wet*0.53);
-            if wet>0. {
-                let reflected=reflect(dir,vec3<f32>(0.,1.,0.));
+            color*=1.-wet*0.53;
+            rough=mix(rough,0.19,wet);
+            if wet>0.{
+                let reflected=reflect(dir,normalize(mix(shading_normal,normal,0.74)));
                 let glint=distance(reflected,sun);
                 let sheen=ibl(reflected,1.)*0.31+sunlight.rgb*exp(-9.*glint)+head*0.12;
-                color+=wet*sheen*(0.38+0.27*grain)*(1.-abs(dir.y));
+                color+=wet*sheen*(0.38+0.27*tile.a)*(1.-abs(dir.y));
             }
         }
+        color+=specular(shading_normal,-dir,sun,rough,vec3<f32>(0.04))*sunlight.rgb*0.24;
 #endif
 #endif
         var bias_normal=vec3<f32>(0.,1.,0.);
@@ -234,6 +290,7 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         color=mix(color,haze,fog);
     }
     return vec4<f32>(mix(color,vec3<f32>(0.82,0.84,0.91),0.16*drizzle(in.position.xy)),1.);
+#endif
 }
 
 // Linear scene colour. The camera applies ACES once after the complete scene.

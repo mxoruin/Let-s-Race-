@@ -76,6 +76,12 @@ Keep the device, display refresh rate, graphics preset, camera and car fixed bet
 
 [Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) by Greg Zaal and Jarod Guest, Poly Haven, CC0. The source panorama is stored at `public/dusk.hdr`. Cargo decodes the Radiance file and bakes a sky map, three GGX reflection levels and cosine-weighted diffuse lighting. The brightest sky pixel sets the sun elevation and tint. The panorama and light rotate together to face the starting straight. A local light-strip probe remains active indoors. The scene writes linear RGBA16Float. Bevy applies ACES Fitted once in the camera pass before the native HUD.
 
+### Surface maps
+
+The Android build bakes seven periodic height fields into one linear RGBA8 texture array. Each material uses two adjacent layers. The first stores albedo and height. The second stores tangent normal XY, roughness and ambient occlusion. Nine mip levels and an 8× anisotropic sampler cover oblique surfaces. The array occupies 4,893,336 bytes before GPU alignment.
+
+Material order is brick, concrete, coated metal, asphalt, glass, paving and automotive paint. Brick modules measure 220 × 75 mm including mortar. The 2.1 m shop entrance spans 28 courses or 5.25 paving modules of 400 mm. The build tests check periodic heights, scale and linear colour limits. Vehicle wear and seams use local coordinates shared across car models. These approximate panel locations can differ from individual imported bodywork.
+
 ### Native graphics comparisons
 
 Gameplay and captures use the same seeded city. A background task prepares and caches street and building instances during startup. Every 32 metres, the renderer updates a reusable instance buffer from the surrounding districts. Each nonempty part type gets one indexed draw. Filter Android logcat for CityDraw to see submitted city instances and draw calls when the active districts change. These counts include offscreen instances and exclude the rest of the scene.

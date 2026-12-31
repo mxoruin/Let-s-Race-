@@ -7,6 +7,9 @@ export BUILD_NUMBER
 keydir="${RACE_KEY_DIR:-$HOME/.config/lets-race}"
 apk=dist/release/lets-race-release.apk
 cargo test --locked -p game_core
+mkdir -p target
+rustc --edition 2021 --test -O crates/game_app/materials.rs -o target/test-materials
+target/test-materials
 cargo ndk -t arm64-v8a -p 29 -o android/app/src/main/jniLibs build --locked -p game_app --lib --release
 if [[ ${INJECT_PREVIEW_TOKEN:-0} == 1 ]]; then
     install -Dm600 "$keydir/asset-token" android/app/build/previewAssets/asset-token

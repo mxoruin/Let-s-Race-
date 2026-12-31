@@ -77,9 +77,12 @@ fn upload(lamps: Option<Res<Beams>>, queue: Res<RenderQueue>) {
 pub struct Evening;
 impl Plugin for Evening {
     fn build(&self, app: &mut App) {
+        const FINISH: Handle<Shader> = weak_handle!("ecd887bc-b60b-42ca-b438-21e8bb84236f");
+        load_internal_asset!(app, FINISH, "finish.wgsl", Shader::from_wgsl);
         load_internal_asset!(app, SHADER, "evening.wgsl", Shader::from_wgsl);
         app.add_plugins((
             MaterialPlugin::<Surface>::default(),
+            ExtractResourcePlugin::<FinishMaps>::default(),
             ExtractResourcePlugin::<Beams>::default(),
         ))
         .add_systems(PostUpdate, follow_vehicle);
@@ -88,6 +91,30 @@ impl Plugin for Evening {
     }
 }
 
+#[derive(Resource, Clone, ExtractResource)]
+pub struct FinishMaps(pub Handle<Image>);
+pub fn finishes() -> Image {
+    use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
+    let mut image = Image::new_uninit(
+        Extent3d {
+            width: 256,
+            height: 256,
+            depth_or_array_layers: 14,
+        },
+        TextureDimension::D2,
+        TextureFormat::Rgba8Unorm,
+        bevy::render::render_asset::RenderAssetUsages::RENDER_WORLD,
+    );
+    image.texture_descriptor.mip_level_count = 9;
+    image.data = Some(include_bytes!(concat!(env!("OUT_DIR"), "/surfaces.bin")).to_vec());
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        anisotropy_clamp: 8,
+        ..ImageSamplerDescriptor::linear()
+    });
+    image
+}
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(Layer)]
 pub struct Surface {
@@ -122,6 +149,9 @@ pub struct Surface {
     pub rain: Handle<Image>,
     #[uniform(17)]
     pub road_ambient: Vec4,
+    #[texture(18, dimension = "2d_array")]
+    #[sampler(19)]
+    pub finishes: Handle<Image>,
 }
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 pub enum Layer {

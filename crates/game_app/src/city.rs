@@ -26,7 +26,7 @@ enum Kind {
 const KINDS: [Kind; 13] = [
     Tower, Wall, Window, Frame, Ledge, Balcony, Pipe, Door, Sign, Lamp, Wire, Roof, Stripe,
 ];
-type Record = [f32; 12];
+type Record = [f32; 16];
 #[derive(Default)]
 struct Batches([Vec<Record>; KINDS.len()]);
 #[derive(Resource, Default, Clone, ExtractResource)]
@@ -292,7 +292,7 @@ impl Plot {
                 0.,
             );
         }
-        part(Door, 0., 1.45, z + 0.12, 3.55, 2.9, 0.26, 0x213040, 0.);
+        part(Door, 0., 1.05, z + 0.12, 3.55, 2.1, 0.26, 0x213040, 0.);
         part(Sign, 0., 3.52, z + 0.46, 5.6, 0.98, 0.42, accent, 0.65);
     }
 }
@@ -300,7 +300,27 @@ impl Batches {
     fn place(&mut self, k: Kind, p: Vec3, s: Vec3, yaw: f32, pitch: f32, rgb: u32, lit: f32) {
         let c = Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8).to_linear();
         self.0[k as usize].push([
-            p.x, p.y, p.z, yaw, s.x, s.y, s.z, pitch, c.red, c.green, c.blue, lit,
+            p.x,
+            p.y,
+            p.z,
+            yaw,
+            s.x,
+            s.y,
+            s.z,
+            pitch,
+            c.red,
+            c.green,
+            c.blue,
+            lit,
+            match k {
+                Tower | Wall if matches!(rgb, 0x998477 | 0x89695b | 0x635c61) => 0.,
+                Tower | Wall | Ledge => 1.,
+                Window | Stripe | Door => 4.,
+                _ => 2.,
+            },
+            (p.x * 1.72 + p.z * 2.39).sin(),
+            if matches!(k, Pipe | Wire) { 1. } else { 0. },
+            0.,
         ]);
     }
     fn street(&mut self, m: f32) {

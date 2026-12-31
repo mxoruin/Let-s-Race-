@@ -60,7 +60,11 @@ fn stream_layout(start: u32, count: u32, step_mode: VertexStepMode) -> VertexBuf
     }
 }
 impl CityGpu {
-    fn new(device: &RenderDevice, cache: &PipelineCache) -> Self {
+    fn new(
+        device: &RenderDevice,
+        cache: &PipelineCache,
+        maps: &bevy::render::texture::GpuImage,
+    ) -> Self {
         let mut mesh = shapes::MeshData::default();
         let ranges = KINDS
             .into_iter()
@@ -88,24 +92,52 @@ impl CityGpu {
         });
         let layout = device.create_bind_group_layout(
             "city view",
-            &[BindGroupLayoutEntry {
-                binding: 0,
-                visibility: ShaderStages::VERTEX,
-                ty: BindingType::Buffer {
-                    ty: BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            &[
+                BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: ShaderStages::VERTEX,
+                    ty: BindingType::Buffer {
+                        ty: BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Texture {
+                        sample_type: TextureSampleType::Float { filterable: true },
+                        view_dimension: TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Sampler(SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
         );
         let bind = device.create_bind_group(
             "city view",
             &layout,
-            &[BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
+            &[
+                BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 1,
+                    resource: BindingResource::TextureView(&maps.texture_view),
+                },
+                BindGroupEntry {
+                    binding: 2,
+                    resource: BindingResource::Sampler(&maps.sampler),
+                },
+            ],
         );
         let pipeline = cache.queue_render_pipeline(RenderPipelineDescriptor {
             label: Some("avenue".into()),
@@ -117,7 +149,7 @@ impl CityGpu {
                 entry_point: "vertex".into(),
                 buffers: vec![
                     stream_layout(0, 2, VertexStepMode::Vertex),
-                    stream_layout(2, 3, VertexStepMode::Instance),
+                    stream_layout(2, 4, VertexStepMode::Instance),
                 ],
             },
             primitive: PrimitiveState {
@@ -166,9 +198,13 @@ fn prepare_gpu(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     cache: Res<PipelineCache>,
+    finishes: Option<Res<crate::weather::FinishMaps>>,
+    images: Res<bevy::render::render_asset::RenderAssets<bevy::render::texture::GpuImage>>,
 ) {
     let Some(mut gpu) = gpu else {
-        commands.insert_resource(CityGpu::new(&device, &cache));
+        if let Some(maps) = finishes.and_then(|m| images.get(&m.0)) {
+            commands.insert_resource(CityGpu::new(&device, &cache, maps));
+        }
         return;
     };
     let Some(batch) = city.as_ref().and_then(|c| c.0.as_ref()) else {

@@ -1,3 +1,9 @@
+## 0.1.35 • Surface materials
+
+- Seven height-derived material sets with matching albedo, normal, roughness and occlusion, mip chains and 8× anisotropic sampling.
+- Added masonry, paving, aged metal, glass and asphalt details plus procedural car panel seams, fine wear and lower-body dirt.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.34 • Cached city districts
 
 - Prepare building and street instances on a background worker during loading.
