@@ -1,5 +1,6 @@
 mod audio;
 mod city;
+mod depth;
 mod fleet;
 mod hud;
 mod pause;
@@ -88,6 +89,7 @@ fn main() {
     app.add_plugins(performance::FrameReport);
     visuals::install(&mut app);
     resolve::install(&mut app);
+    depth::install(&mut app);
     use bevy::render::{Render, RenderApp, RenderSet};
     app.sub_app_mut(RenderApp)
         .add_systems(Render, loading_complete.in_set(RenderSet::Cleanup));

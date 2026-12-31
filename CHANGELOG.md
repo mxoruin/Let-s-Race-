@@ -1,3 +1,9 @@
+## 0.1.46 • Android depth bandwidth
+
+- Let the GPU discard the single race camera's depth buffer after opaque and masked draws when no later pass needs it. Keep depth testing, shadows, HDR, lighting and resolution unchanged.
+- Retain Bevy's standard path for transparent or transmissive draws, skyboxes, custom viewports and sampled depth. Actual bandwidth savings and phone FPS depend on the driver and device.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.45 • Circuit shading and car mesh cleanup
 
 - Bake strip normals when creating track chunks and rebuilding dented barriers. Remove 5,256 repeated BMW race triangles, 3,377 Divo and 2,254 Countach. Keep all vertices and rendering settings.
