@@ -130,12 +130,16 @@ pub fn refresh(
 ) {
     let race = s.phase != Phase::Grid;
     if !s.preparing && *paint != (s.model, s.paint, s.car.dents, s.imported, race) {
+        let mut source_normals = None;
         let mut body = if let Some(model) = &fleet.active {
             let model = if race {
                 model.race.as_deref().unwrap_or(model)
             } else {
                 model
             };
+            if s.paint == 1 {
+                source_normals = Some(&model.normals);
+            }
             let mut colors = model.colors.clone();
             if s.paint != 0 {
                 let [r, g, b] = if s.paint == 1 {
@@ -144,7 +148,7 @@ pub fn refresh(
                     [0.86, 0.93, 1.]
                 };
                 for &(i, l) in &model.paint {
-                    colors[i] = [r * l, g * l, b * l, 2.];
+                    colors[i] = [r * l, g * l, b * l, if s.paint == 1 { 4. } else { 2. }];
                 }
             }
             Batch {
@@ -173,7 +177,26 @@ pub fn refresh(
                 *c = *c * (1. - crush) + crush * 0.25;
             }
         }
-        car.0 = meshes.add(body.mesh());
+        let geometry = if s.paint == 1 {
+            // Object-space flake coordinates stay glued to the metal as the car turns.
+            let uv: Vec<[f32; 2]> = body
+                .points
+                .iter()
+                .map(|&[x, y, z]| [x + 0.73 * y, z - 0.57 * y])
+                .collect();
+            let mut mesh = body
+                .mesh()
+                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+            if let Some(normals) = source_normals {
+                mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals.clone());
+            } else {
+                mesh.compute_normals();
+            }
+            mesh
+        } else {
+            body.mesh()
+        };
+        car.0 = meshes.add(geometry);
         *paint = (s.model, s.paint, s.car.dents, s.imported, race);
     }
     let grid = s.phase == Phase::Grid;
@@ -252,6 +275,7 @@ pub fn refresh(
     }
 }
 mod cliffs;
+mod environment;
 mod garage;
 fn sky() -> Batch {
     let mut b = Batch::default();
@@ -458,6 +482,7 @@ pub fn setup(
         layer: Layer::Vehicle,
         outdoors: 0.,
         cracks: images.add(cliffs::normal_map()),
+        environment: images.add(environment::atlas()),
     });
     let base = mats.get(&paint).unwrap().clone();
     commands.insert_resource(RoadMaterial(mats.add(Surface {

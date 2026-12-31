@@ -1,3 +1,10 @@
+## 0.1.19 • Ember clearcoat
+
+- Choose Paint → Ember for a red metallic base with a clearcoat layer. Garage strip lights and sunset reflections move with the car and viewing angle.
+- Correct the Countach body material and preserve imported panel normals on garage and race meshes. Tyres and carbon trim stay outside the coat mask.
+- Native Bevy shader with precomputed environment maps. No additional scene cameras.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.18 • Rendering and frame diagnostics
 
 - Separate vehicle, background and track shader variants. Draw the background after opaque geometry and remove redundant tree triangles. Prepare the next road and cliff section on a worker thread.

@@ -23,6 +23,9 @@ pub struct Surface {
     #[texture(1)]
     #[sampler(2)]
     pub cracks: Handle<Image>,
+    #[texture(3)]
+    #[sampler(4)]
+    pub environment: Handle<Image>,
 }
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 pub enum Layer {

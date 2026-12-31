@@ -66,7 +66,13 @@ fn surface(b: &mut Batch, p: [Vec3; 4], rgb: u32, light: f32) {
     let first = b.colors.len();
     b.face(p, rgb, light);
     for c in &mut b.colors[first..] {
-        c[3] = if rgb == GLASS { 3. } else { 2. };
+        c[3] = if rgb == GLASS {
+            3.
+        } else if rgb == 0xe64221 {
+            4.
+        } else {
+            2.
+        };
     }
 }
 fn profile([z, w, h, roof, top]: Station, s: f32) -> [Vec3; 13] {

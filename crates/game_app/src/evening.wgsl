@@ -26,6 +26,49 @@ fn drizzle(pixel:vec2<f32>) -> f32 {
     return (1.-smoothstep(0.,0.065,dx))*(1.-smoothstep(0.,0.12,abs(fract(v)-0.5)))
         *step(0.65,hash(seed+18.));
 }
+#ifdef CAR_BODY
+#ifdef VERTEX_UVS_A
+@group(2) @binding(3) var probes: texture_2d<f32>;
+@group(2) @binding(4) var probe_sampler: sampler;
+
+fn environment(r:vec3<f32>,roughness:f32)->vec3<f32>{
+    var p=r.xz/dot(abs(r),vec3<f32>(1.));
+    if r.y<0. {
+        p=(1.-abs(p.yx))*select(vec2<f32>(-1.),vec2<f32>(1.),p>=vec2<f32>(0.));
+    }
+    let uv=clamp(p*0.5+0.5,vec2<f32>(0.002),vec2<f32>(0.998));
+    let offset=vec2<f32>(select(0.,1.,roughness>0.15),outdoors);
+    let sample_rgb=textureSampleLevel(probes,probe_sampler,(uv+offset)*0.5,0.).rgb;
+    return sample_rgb*sample_rgb*16.;
+}
+
+fn ember(in:VertexOutput,dir:vec3<f32>,footprint:f32)->vec3<f32>{
+    let clearcoat=1.0;
+    let clearcoatRoughness=0.05;
+    let baseRoughness=0.34;
+    let n=normalize(in.world_normal);
+    let nv=clamp(abs(dot(n,dir)),0.,1.);
+    let fresnel=0.04+0.96*pow(1.-nv,5.);
+    let reflected=reflect(dir,n);
+    // Local parallax under the garage lamps, world-anchored canopy on track.
+    // Motion follows distance and heading, never a free-running timer.
+    let pos=in.world_position.xyz;
+    let offset=mix(pos*0.21,vec3<f32>(0.085*sin(pos.z*0.32),0.065*sin(dot(pos.xz,vec2<f32>(0.35,0.22))),0.08*sin(pos.x*0.28)),outdoors);
+    let r=normalize(reflected+offset);
+    let broad=environment(r,baseRoughness);
+    let sharp=environment(r,clearcoatRoughness);
+    let grain=hash(floor(in.uv*480.));
+    let flake=(smoothstep(0.82,1.,grain)-0.09)*(1.-smoothstep(0.002,0.009,footprint));
+    let metallic=0.32+0.19*flake;
+    let pigment=in.color.rgb;
+    let f0=mix(vec3<f32>(0.04),pigment,metallic);
+    let base=pigment*(0.94-0.35*metallic)+broad*f0*(1.-baseRoughness)*(0.48+0.45*flake);
+    let weight=clearcoat*fresnel*(1.-clearcoatRoughness*0.5);
+    let gloss=sharp*weight;
+    return base*(1.-weight)+gloss/(1.+gloss*0.72);
+}
+#endif
+#endif
 @fragment
 fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
 
@@ -33,8 +76,12 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
     let ray=pos-view.world_position;
     let dir=normalize(ray);
 #ifdef CAR_BODY
-    // Vehicle paint and glazing use the face normal of the loft. Analytic
-    // overhead strip lights avoid an environment map or reflection pass.
+#ifdef VERTEX_UVS_A
+    let footprint=length(fwidth(in.uv));
+    if in.color.a>3.5 {
+        return vec4<f32>(ember(in,dir,footprint),1.);
+    }
+#endif
     let normal=normalize(cross(dpdx(pos),dpdy(pos)));
     if in.color.a>1.5 {
         let reflected=reflect(dir,normal);

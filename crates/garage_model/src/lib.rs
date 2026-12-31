@@ -6,6 +6,7 @@ use std::{collections::HashMap, io::Cursor, path::Path};
 pub struct Model {
     pub race: Option<Box<Model>>,
     pub points: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
     pub colors: Vec<[f32; 4]>,
     pub indices: Vec<u32>,
     pub paint: Vec<(usize, f32)>,
@@ -97,8 +98,13 @@ pub fn load(path: &Path, id: &str) -> Option<Model> {
         let mat = primitive.material();
         let pbr = mat.pbr_metallic_roughness();
         let name = mat.name().unwrap_or("").to_ascii_lowercase();
-        let paint = name.contains("paint") && !name.contains("wheel")
-            || id == "lamborghini_countach" && mat.index() == Some(3);
+        // Use the body material only. Countach Material.003 is detail geometry.
+        let paint = match id {
+            "bmw_m4" => name == "bbmw_m4competitiong82tnr0_2021painttnr_material_004",
+            "bugatti_divo" => name == "bbugatti_divo_2019paint_material1",
+            "lamborghini_countach" => name == "material.012",
+            _ => false,
+        };
         let glass = matches!(mat.alpha_mode(), gltf::material::AlphaMode::Blend)
             && pbr.base_color_factor()[3] < 0.6
             && !name.contains("red");
@@ -179,6 +185,7 @@ pub fn load(path: &Path, id: &str) -> Option<Model> {
                 .or_insert_with(|| {
                     let idx = race.points.len();
                     race.points.push(p.to_array());
+                    race.normals.push(normal.to_array());
                     if paint {
                         race.paint.push((idx, light));
                     }
@@ -198,6 +205,7 @@ pub fn load(path: &Path, id: &str) -> Option<Model> {
                 });
             remap.push(race_index);
             out.points.push(p.to_array());
+            out.normals.push(normal.to_array());
             out.colors.push([
                 rgb.x,
                 rgb.y,
