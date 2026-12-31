@@ -48,6 +48,7 @@ fn main() {
         .insert_resource(Time::<Fixed>::from_hz(HZ))
         .init_resource::<Session>()
         .init_resource::<settings::Options>()
+        .init_resource::<settings::Pacing>()
         .insert_resource(bevy::winit::WinitSettings {
             focused_mode: bevy::winit::UpdateMode::Continuous,
             ..bevy::winit::WinitSettings::mobile()

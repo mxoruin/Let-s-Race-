@@ -47,7 +47,7 @@ final class GameAudio {
         manager.abandonAudioFocusRequest(focus);
     }
     void destroy(){pause();if(worker!=null)worker.interrupt();}
-    // Decode the two mono PCM resources once on the worker, never on a gear change.
+    // Decode mono PCM once on the worker, never on a gear change.
     private short[] clip(int id){
         try(java.io.InputStream in=resources.openRawResource(id);
             java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream()){
@@ -63,7 +63,8 @@ final class GameAudio {
         }
     }
     private void stream(){
-        RaceMixer mixer=new RaceMixer(clip(R.raw.dusk),clip(R.raw.clutch));
+        RaceMixer mixer=new RaceMixer(clip(R.raw.dusk),clip(R.raw.clutch),
+            clip(R.raw.six),clip(R.raw.twelve),clip(R.raw.sixteen));
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
         int mono=AudioFormat.CHANNEL_OUT_MONO, pcm=AudioFormat.ENCODING_PCM_16BIT;
         AudioTrack track=null;

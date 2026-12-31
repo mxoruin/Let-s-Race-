@@ -1,8 +1,10 @@
 //! Shared vehicle, garage and streamed outdoor meshes.
 use super::*;
+mod instances;
 use crate::weather::{Layer, Surface};
+use instances::{Props, Shape};
 #[derive(Resource)]
-pub struct RoadMaterial(Handle<Surface>);
+pub struct RoadMaterial(Handle<Surface>, Handle<Surface>);
 use bevy::render::mesh::MeshAabb;
 use bevy::render::{
     mesh::Indices, render_asset::RenderAssetUsages, render_resource::PrimitiveTopology,
@@ -67,11 +69,17 @@ pub mod cars;
 pub struct Track;
 #[derive(Component)]
 pub struct Chunk(i32, usize, u32);
-type Section = (Mesh, Option<Mesh>);
+#[derive(Component)]
+pub(crate) struct Mounted(Entity);
+type Section = (Mesh, Option<Mesh>, Props, Props);
 fn section(index: i32, detail: usize, rails: &game_core::Rails) -> Section {
+    let mut props = Props::default();
+    let mut mounted = Props::default();
     (
-        circuit(detail, index, rails).mesh(),
+        circuit(detail, index, rails, Some(&mut props), &mut mounted).mesh(),
         cliffs::side(index).map(|side| cliffs::mesh(index, side, detail)),
+        props,
+        mounted,
     )
 }
 
@@ -111,16 +119,16 @@ pub fn prefetch(s: Res<Session>, o: Res<settings::Options>, mut ahead: ResMut<Ah
 }
 
 pub fn refresh(
-    chunks: Query<(Entity, &Chunk)>,
+    chunks: Query<(Entity, &Chunk, &Mounted)>,
+    mut library: Local<instances::Library>,
     mut backdrop: Single<&mut Transform, With<Track>>,
     mut commands: Commands,
-    track: Single<Entity, With<Track>>,
     options: Res<settings::Options>,
     s: Res<Session>,
     mut car: Single<&mut Mesh3d, (With<Vehicle>, Without<Track>)>,
     fleet: Res<crate::fleet::Fleet>,
     mut paint: Local<(usize, usize, [f32; 4], bool, bool)>,
-    mut mesh: Single<&mut Mesh3d, With<Track>>,
+    mut track_mesh: Single<(Entity, &mut Mesh3d), With<Track>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut previous: Local<Option<(bool, usize)>>,
     mut surfaces: ResMut<Assets<Surface>>,
@@ -203,15 +211,26 @@ pub fn refresh(
     let grid = s.phase == Phase::Grid;
     let wanted = game_core::window(s.car.meters);
     let mut loaded = [false; 7];
-    for (entity, Chunk(index, detail, revision)) in &chunks {
+    for (entity, Chunk(index, detail, revision), old) in &chunks {
         if !grid && *detail == options.detail {
             if let Some(slot) = wanted.iter().position(|v| v == index) {
                 let current = s.rails.revision[*index as usize];
                 if current != *revision {
                     // A fence impact changes the road batch only. Keep the cliff child.
-                    let road = circuit(*detail, *index, &s.rails).mesh();
+                    let mut mounted = Props::default();
+                    let road = circuit(*detail, *index, &s.rails, None, &mut mounted).mesh();
+                    commands.entity(old.0).despawn();
+                    let group = library.spawn(
+                        &mut commands,
+                        &mut meshes,
+                        mounted,
+                        &road_material.0,
+                        entity,
+                        false,
+                    );
                     commands.entity(entity).insert((
                         Chunk(*index, *detail, current),
+                        Mounted(group),
                         road.compute_aabb().unwrap(),
                         Mesh3d(meshes.add(road)),
                     ));
@@ -237,9 +256,10 @@ pub fn refresh(
             } else {
                 None
             };
-            let (part, rock) = cached.unwrap_or_else(|| section(index, options.detail, &s.rails));
+            let (part, rock, props, mounted) =
+                cached.unwrap_or_else(|| section(index, options.detail, &s.rails));
             let bounds = part.compute_aabb().unwrap();
-            commands
+            let entity = commands
                 .spawn((
                     Chunk(index, options.detail, s.rails.revision[index as usize]),
                     bounds,
@@ -254,10 +274,29 @@ pub fn refresh(
                             MeshMaterial3d(road_material.0.clone()),
                         ));
                     }
-                });
+                })
+                .id();
+            library.spawn(
+                &mut commands,
+                &mut meshes,
+                props,
+                &road_material.0,
+                entity,
+                false,
+            );
+            let group = library.spawn(
+                &mut commands,
+                &mut meshes,
+                mounted,
+                &road_material.0,
+                entity,
+                false,
+            );
+            commands.entity(entity).insert(Mounted(group));
         }
     }
     if *previous != Some((grid, options.detail)) {
+        let (track, mesh) = &mut *track_mesh;
         for layer in &layers {
             let handle = &layer.0;
             let Some(surface) = surfaces.get_mut(handle) else {
@@ -265,7 +304,23 @@ pub fn refresh(
             };
             surface.outdoors = if grid { 0. } else { 1. };
         }
-        let scene = if grid { garage::build() } else { sky() }.mesh();
+        library.clear_garage(&mut commands);
+        let scene = if grid {
+            let mut props = Props::default();
+            let floor = garage::build(&mut props);
+            library.spawn(
+                &mut commands,
+                &mut meshes,
+                props,
+                &road_material.1,
+                *track,
+                true,
+            );
+            floor
+        } else {
+            sky()
+        }
+        .mesh();
         // Bevy only auto-computes bounds for entities without an Aabb.
         // Replace the garage bounds before the next visibility pass.
         commands
@@ -288,14 +343,15 @@ fn sky() -> Batch {
     b.block([0., -0.6, 0.], [900., 1., 900.], 0x688644);
     b
 }
-fn circuit(detail: usize, index: i32, rails: &game_core::Rails) -> Batch {
+fn circuit(
+    detail: usize,
+    index: i32,
+    rails: &game_core::Rails,
+    mut props: Option<&mut Props>,
+    mounted: &mut Props,
+) -> Batch {
     let mut b = Batch::default();
     let sector = index / (game_core::CHUNKS / 3);
-    let canopy = match sector {
-        1 => [0x5e3428, 0x96421f, 0xcb702e],
-        2 => [0x183339, 0x2d5150, 0x4c7161],
-        _ => [0x254828, 0x385c30, 0x50703c],
-    };
     for i in index * 32..(index + 1) * 32 {
         let p = |j: i32, w: f32, h: f32| {
             let w = if w.abs() == 10. {
@@ -344,7 +400,12 @@ fn circuit(detail: usize, index: i32, rails: &game_core::Rails) -> Batch {
         for side in [-1., 1.] {
             if i % 2 == 0 {
                 let post = p(i, side * 10., 0.6);
-                b.block(post.to_array(), [0.15, 1.25, 0.15], 0x3c4653);
+                mounted.place(
+                    Shape::Box(0x3c4653),
+                    post,
+                    Vec3::new(0.15, 1.25, 0.15),
+                    game_core::heading(i as f32 * 4.),
+                );
             }
             let m = i as f32 * 4.;
             let turn = game_core::heading(m + 52.) - game_core::heading(m);
@@ -353,61 +414,23 @@ fn circuit(detail: usize, index: i32, rails: &game_core::Rails) -> Batch {
             let remaining = (1140. - local) as i32;
             if matches!(remaining, 40 | 80 | 120) {
                 let base = p(i, side * 10., 2.);
-                let rot = Quat::from_rotation_y(game_core::heading(m));
-                let at = |x, y, z| base + rot * Vec3::new(x, y, z);
-                b.face(
-                    [
-                        at(-0.65, -0.7, 0.),
-                        at(0.65, -0.7, 0.),
-                        at(0.65, 0.7, 0.),
-                        at(-0.65, 0.7, 0.),
-                    ],
-                    RED,
-                    1.2,
+                mounted.place(
+                    Shape::Countdown(remaining / 40),
+                    base,
+                    Vec3::ONE,
+                    game_core::heading(m),
                 );
-                for n in 0..remaining / 40 {
-                    let y = 0.36 - n as f32 * 0.42;
-                    b.face(
-                        [
-                            at(-0.48, y, 0.03),
-                            at(0.48, y, 0.03),
-                            at(0.48, y + 0.19, 0.03),
-                            at(-0.48, y + 0.19, 0.03),
-                        ],
-                        WHITE,
-                        1.6,
-                    );
-                }
             }
             if i % 5 == 0 && turn * side > 0.34 {
-                // Black and amber direction boards on the outside of tight bends.
-                let origin = p(i, side * 10., 2.);
-                let rot = Quat::from_rotation_y(game_core::heading(m) - side * 0.38);
-                let point = |x: f32, y: f32, z: f32| origin + rot * Vec3::new(x * side, y, z);
-                b.face(
-                    [
-                        point(-1., -0.65, 0.),
-                        point(1., -0.65, 0.),
-                        point(1., 0.65, 0.),
-                        point(-1., 0.65, 0.),
-                    ],
-                    INK,
-                    1.,
+                mounted.place(
+                    Shape::Chevron(side > 0.),
+                    p(i, side * 10., 2.),
+                    Vec3::ONE,
+                    game_core::heading(m) - side * 0.38,
                 );
-                for x in [-0.85, 0.] {
-                    for y in [-0.55, 0.55] {
-                        b.face(
-                            [
-                                point(x, 0., 0.035),
-                                point(x + 0.36, 0., 0.035),
-                                point(x + 0.82, y, 0.035),
-                                point(x + 0.46, y, 0.035),
-                            ],
-                            0xffb521,
-                            1.8,
-                        );
-                    }
-                }
+            }
+            if props.is_none() {
+                continue;
             }
             if cliffs::side(index) == Some(side) {
                 continue;
@@ -424,76 +447,36 @@ fn circuit(detail: usize, index: i32, rails: &game_core::Rails) -> Batch {
                 } else {
                     5. + (seed % 11) as f32
                 };
-                b.block(
-                    (base + Vec3::Y * 1.6).to_array(),
-                    [0.31, 3.8, 0.31],
-                    0x392c22,
-                );
-                // Alternate clusters of blossom trees with the deeper pine rows.
-                // The three crowns share the road batch and its shadow pass.
+                let angle = seed as f32 * 0.71;
                 if row == 0 && (i / 18) % 3 != 1 {
-                    let angle = seed as f32 * 0.71;
                     let size = 0.85 + (seed % 7) as f32 * 0.045;
-                    for k in 0..3 {
-                        let a = angle + k as f32 * 2.35;
-                        let spread = if k == 2 { 0.35 } else { 1.28 };
-                        let center = base
-                            + Vec3::new(
-                                a.cos() * spread * size,
-                                3.55 + k as f32 * 0.72,
-                                a.sin() * spread * size,
-                            );
-                        let radius = size * (1.9 + k as f32 * 0.1);
-                        let top = center + Vec3::Y * radius * 0.76;
-                        let bottom = center - Vec3::Y * radius * 0.65;
-                        let point = |j: i32| {
-                            let theta = a + (j % 5) as f32 * TAU / 5.;
-                            center
-                                + Vec3::new(theta.cos(), 0.12 * (theta * 3.).sin(), theta.sin())
-                                    * radius
-                        };
-                        for j in 0..5 {
-                            let u = point(j);
-                            let v = point(j + 1);
-                            b.face(
-                                [u, v, top, top],
-                                [0xef94ac, 0xffbbca, 0xffdae0][k],
-                                0.87 + 0.12 * (a + j as f32).sin(),
-                            );
-                            b.face(
-                                [v, u, bottom, bottom],
-                                [0xba5979, 0xdc7997, 0xf299ae][k],
-                                0.77,
-                            );
-                        }
-                    }
-                    continue;
-                }
-                for k in 0..3 {
-                    let center = base + Vec3::Y * (1.55 + height * k as f32 * 0.21);
-                    let top = center + Vec3::Y * (height * 0.54);
-                    let radius = height * (0.25 - k as f32 * 0.045);
-                    let point = |j: i32| {
-                        let a = j as f32 * TAU / 6. + seed as f32;
-                        center + Vec3::new(a.cos(), 0., a.sin()) * radius
-                    };
-                    for j in 0..6 {
-                        b.face(
-                            [point(j), point(j + 1), top, top],
-                            canopy[k],
-                            0.55 + 0.42 * (j as f32 + seed as f32).sin() + row as f32 * 0.12,
-                        );
-                    }
+                    props.as_deref_mut().unwrap().place(
+                        Shape::Sakura,
+                        base,
+                        Vec3::splat(size),
+                        angle,
+                    );
+                } else {
+                    let width = height / 8.;
+                    props.as_deref_mut().unwrap().place(
+                        Shape::Pine(sector),
+                        base,
+                        Vec3::new(width, (height + 1.55) / 9.55, width),
+                        angle,
+                    );
                 }
             }
         }
     }
+    let Some(props) = props else {
+        return b;
+    };
     if index != 0 {
         return b;
     }
     for i in 0..24 {
         for j in 0..2 {
-            b.block(
+            props.block(
                 [i as f32 * 0.5 - 5.75, 0.01, -4. - j as f32 * 0.5],
                 [0.5, 0.01, 0.5],
                 if (i + j) % 2 == 0 { WHITE } else { INK },
@@ -501,11 +484,11 @@ fn circuit(detail: usize, index: i32, rails: &game_core::Rails) -> Batch {
         }
     }
     for s in [-1., 1.] {
-        b.block([s * 10.65, 3.8, -4.], [0.55, 7.6, 0.55], INK);
+        props.block([s * 10.65, 3.8, -4.], [0.55, 7.6, 0.55], INK);
     }
-    b.block([0., 7.6, -4.], [22., 1.2, 0.66], INK);
+    props.block([0., 7.6, -4.], [22., 1.2, 0.66], INK);
     for i in -4..=4 {
-        b.block(
+        props.block(
             [i as f32 * 1.7, 7.6, -3.65],
             [1.3, 0.28, 0.04],
             theme::GOLD_RGB,
@@ -544,15 +527,16 @@ pub fn setup(
     });
     commands.insert_resource(beams);
     let base = mats.get(&paint).unwrap().clone();
-    commands.insert_resource(RoadMaterial(mats.add(Surface {
+    let road = mats.add(Surface {
         outdoors: 1.,
         layer: Layer::Course,
         ..base.clone()
-    })));
+    });
     let backdrop = mats.add(Surface {
         layer: Layer::Backdrop,
         ..base
     });
+    commands.insert_resource(RoadMaterial(road, backdrop.clone()));
     commands.insert_resource(bevy::pbr::DirectionalLightShadowMap { size: 768 });
     commands.spawn((
         DirectionalLight {

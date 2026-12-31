@@ -32,6 +32,7 @@ fn start(mut stamp: ResMut<Start>) {
 struct Samples {
     frame: Vec<f32>,
     update: f32,
+    sleep: f32,
     active: bool,
 }
 fn collect(
@@ -39,6 +40,7 @@ fn collect(
     options: Res<settings::Options>,
     time: Res<Time<Real>>,
     stamp: Res<Start>,
+    pacing: Res<settings::Pacing>,
     mut samples: Local<Samples>,
     mut report: ResMut<Summary>,
     diag: Res<DiagnosticsStore>,
@@ -54,10 +56,12 @@ fn collect(
     if !samples.active {
         samples.frame.clear();
         samples.update = 0.;
+        samples.sleep = 0.;
         samples.active = true;
         return;
     }
     samples.frame.push(time.delta_secs() * 1000.);
+    samples.sleep += pacing.wait_ms;
     samples.update += stamp.0.unwrap().elapsed().as_secs_f32() * 1000.;
     let count = samples.frame.len();
     if count < 30 {
@@ -67,6 +71,8 @@ fn collect(
     let mean = samples.frame.iter().sum::<f32>() / count as f32;
     let p95 = samples.frame[28];
     let update = samples.update / count as f32;
+    let wait = samples.sleep / count as f32;
+    samples.sleep = 0.;
     if profile.is_some() {
         let timing = |name: &str| {
             let mut passes = diag
@@ -89,7 +95,7 @@ fn collect(
             timing("shadow pass directional")
         );
     } else {
-        report.0 = format!("FRAME {mean:.1}   P95 {p95:.1}   UPDATE {update:.1} ms");
+        report.0 = format!("ms  FRAME {mean:.1}  P95 {p95:.1}  UPD {update:.1}  CAP {wait:.1}");
     }
     samples.frame.clear();
     samples.update = 0.;

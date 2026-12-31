@@ -183,13 +183,35 @@ pub fn sync(
 }
 // Wait before sampling input. Carry small wakeup errors forward, but never
 // accumulate catch-up frames when rendering already exceeds the budget.
-pub fn pace(options: Res<Options>, mut clock: Local<Option<(Instant, u64)>>) {
+#[derive(Resource, Default)]
+pub struct Pacing {
+    pub wait_ms: f32,
+    hz: i32,
+    refresh: Option<Instant>,
+}
+pub fn pace(
+    options: Res<Options>,
+    mut clock: Local<Option<(Instant, u64)>>,
+    mut pacing: ResMut<Pacing>,
+) {
     let period = Duration::from_secs_f64(1. / options.cap as f64);
     let now = Instant::now();
+    pacing.wait_ms = 0.;
+    if pacing.refresh.is_none_or(|t| now >= t) {
+        pacing.hz = activity_int("displayHz");
+        pacing.refresh = Some(now + Duration::from_secs(2));
+    }
+    // The FIFO swapchain already paces a display running at the selected cap.
+    // Keep the software cap for faster panels and unknown refresh rates.
+    if pacing.hz > 0 && pacing.hz as u64 <= options.cap {
+        *clock = None;
+        return;
+    }
     let mut next = now + period;
     if let Some((deadline, cap)) = *clock {
         if cap == options.cap && now < deadline {
             std::thread::sleep(deadline - now);
+            pacing.wait_ms = now.elapsed().as_secs_f32() * 1000.;
             next = deadline + period;
         }
     }

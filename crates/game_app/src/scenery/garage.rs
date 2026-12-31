@@ -2,7 +2,7 @@ use super::*;
 const STEEL: u32 = 0x34383e;
 const BRASS: u32 = crate::theme::GOLD_RGB;
 
-pub(super) fn build() -> Batch {
+pub(super) fn build(props: &mut Props) -> Batch {
     let mut m = Batch::default();
     // Subtle pools of light on a scored concrete slab.
     for i in -16..16 {
@@ -18,19 +18,19 @@ pub(super) fn build() -> Batch {
             m.face([p, p + dx, p + dx + dz, p + dz], 0x99928a, light);
         }
     }
-    m.block([0., 5., 0.], [16., 0.2, 16.], STEEL);
+    props.block([0., 5., 0.], [16., 0.2, 16.], STEEL);
     for i in -4..=4 {
         let x = i as f32 * 1.9;
-        m.block([x, 0.001, 0.], [0.012, 0.001, 16.], 0x555458);
-        m.block([0., 0.001, x], [16., 0.001, 0.012], 0x555458);
-        m.block([x, 4.6, 0.], [0.18, 0.45, 16.], INK);
-        m.block([x, 4.35, 0.], [0.09, 0.05, 12.], WHITE);
+        props.block([x, 0.001, 0.], [0.012, 0.001, 16.], 0x555458);
+        props.block([0., 0.001, x], [16., 0.001, 0.012], 0x555458);
+        props.block([x, 4.6, 0.], [0.18, 0.45, 16.], INK);
+        props.block([x, 4.35, 0.], [0.09, 0.05, 12.], WHITE);
     }
     for s in [-1., 1.] {
-        m.block([s * 2.35, 0.004, 0.], [0.08, 0.004, 6.6], WHITE);
-        m.block([0., 0.004, s * 3.3], [4.78, 0.004, 0.08], WHITE);
+        props.block([s * 2.35, 0.004, 0.], [0.08, 0.004, 6.6], WHITE);
+        props.block([0., 0.004, s * 3.3], [4.78, 0.004, 0.08], WHITE);
         for i in -5..=5 {
-            m.block(
+            props.block(
                 [i as f32 * 0.37, 0.005, s * 3.52],
                 [0.23, 0.003, 0.15],
                 BRASS,
@@ -46,7 +46,7 @@ pub(super) fn build() -> Batch {
                 2 => ([-x, y, -z], [w, h, d]),
                 _ => ([z, y, -x], [d, h, w]),
             };
-            m.block(pos, dims, color);
+            props.block(pos, dims, color);
         };
         panel(0., 2.5, 0., 16., 5., 0.15, 0x897e70);
         panel(0., 0.48, 0.1, 16., 0.96, 0.13, STEEL);

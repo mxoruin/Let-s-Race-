@@ -35,7 +35,10 @@ final class RaceMixer {
     private final short[] theme,clutch;
     private int playhead;
     private float musicGain,shiftCursor,shiftRate=1;
-    RaceMixer(short[] theme,short[] clutch){
+    private final short[][] exhaust;
+    private final float[] cursors=new float[3];
+    RaceMixer(short[] theme,short[] clutch,short[] six,short[] twelve,short[] sixteen){
+        this.exhaust=new short[][]{six,twelve,sixteen};
         this.theme=theme;this.clutch=clutch;shiftCursor=clutch.length;
         for(int i=0;i<voices.length;i++)voices[i]=new Voice();
     }
@@ -98,7 +101,8 @@ final class RaceMixer {
         boolean wall=racing && (frame&(1<<28))!=0;
         int nextGear=Math.max(0,(frame>>>29)-1);
         // Fleet order is M4 straight-six, Countach V12, Divo W16.
-        int model=(frame>>>25)&3;
+        int model=Math.min(2,(frame>>>25)&3);
+        short[] loop=exhaust[model];
         float pitch=model==0?.79f:model==1?1.58f:1.88f;
         float targetMusic=mode==0?music:0;
         if(racing && gear!=nextGear){
@@ -129,7 +133,16 @@ final class RaceMixer {
                 motor=.43f*sine(phase+.06f*sine(phase*.5f))+.27f*sine(phase*2)
                     +.16f*sine(phase*3)+.19f*sine(phase*.5f)+rumble*(.42f+.3f*load);
             }
-            motor*=drive*(.32f+.22f*load+.06f*boost)*(1-.68f*cut);
+            if(loop.length>1){
+                float cursor=cursors[model];
+                int idx=(int)cursor;
+                int next=idx+1==loop.length?0:idx+1;
+                float sample=loop[idx]+(loop[next]-loop[idx])*(cursor-idx);
+                cursor+=Math.min(1.85f,.26f+rev/(pitch*310));
+                cursors[model]=cursor>=loop.length?cursor-loop.length:cursor;
+                motor=motor*.28f+sample*(1.64f/32768);
+            }
+            motor*=drive*(.32f+.27f*load+.06f*boost)*(1-.78f*cut);
 
             wind+=.024f*(n-wind);road+=.24f*(n-road);
             rain+=((racing||mode==3?1:mode==0?.17f:0)-rain)*.0003f;

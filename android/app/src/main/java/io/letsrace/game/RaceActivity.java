@@ -90,6 +90,7 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
     }
     public int profileRender(){return getIntent().getBooleanExtra("profile_render",false) || getSharedPreferences("lr-settings-v1",MODE_PRIVATE).getInt("FPS",0)==2?1:0;}
     public int surfaceSize(){ return surface; }
+    public int displayHz(){return Math.round(getWindowManager().getDefaultDisplay().getRefreshRate());}
     public void loadingStage(int value) {
         runOnUiThread(()->{
             stage=Math.max(stage,value);

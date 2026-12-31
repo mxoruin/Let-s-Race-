@@ -18,7 +18,8 @@ public class RaceMixerTest {
     }
     public static void main(String[] args)throws Exception{
         short[] music=load("dusk"), shift=load("clutch"), block=new short[480];
-        RaceMixer mixer=new RaceMixer(music,shift);
+        short[] six=load("six"),twelve=load("twelve"),sixteen=load("sixteen");
+        RaceMixer mixer=new RaceMixer(music,shift,six,twelve,sixteen);
         for(int i=0;i<2410;i++)mixer.render(block,0,1,0,0,0,1);
         if(silent(block))throw new AssertionError("Music loop");
         for(int i=0;i<60;i++)mixer.render(block,1,1,0,0,0,1);
@@ -26,7 +27,7 @@ public class RaceMixerTest {
         Set<Integer> engines=new HashSet<>();
         ByteBuffer preview=ByteBuffer.allocate(3*RaceMixer.RATE*2*2).order(ByteOrder.LITTLE_ENDIAN);
         for(int model=0;model<3;model++){
-            mixer=new RaceMixer(music,shift);
+            mixer=new RaceMixer(music,shift,six,twelve,sixteen);
             for(int i=0;i<100;i++){
                 int word=1|(model<<25)|(i<<2)|1024|((i<48?1:2)<<29);
                 mixer.render(block,word,1,1,1,0,0);
