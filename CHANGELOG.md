@@ -1,3 +1,10 @@
+## 0.1.21 • Dusk performance
+
+- Apply the same ACES Fitted curve directly in opaque shaders to avoid a full-screen floating-point intermediate and tone mapping pass.
+- Stream headlight pose through a persistent 16-byte GPU buffer. Skip lighting outside the beam and reflection lookups on dry asphalt.
+- Retain the dusk HDRI, headlights, rain, shadow range, car detail and display resolution.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.20 • Dusk lighting
 
 - Qwantani Sunset (Pure Sky) from Poly Haven lights the outdoor circuit and supplies reflections. Sun colour, direction and shadows follow the panorama.

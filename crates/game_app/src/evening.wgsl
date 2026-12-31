@@ -1,3 +1,4 @@
+#import bevy_core_pipeline::tonemapping::ACESFitted
 #import bevy_pbr::forward_io::VertexOutput
 #import bevy_pbr::mesh_view_bindings::{view, globals}
 #import bevy_pbr::shadows::fetch_directional_shadow
@@ -32,7 +33,7 @@ fn drizzle(pixel:vec2<f32>) -> f32 {
 @group(2) @binding(6) var panorama_sampler: sampler;
 @group(2) @binding(7) var filtered: texture_2d<f32>;
 @group(2) @binding(8) var filtered_sampler: sampler;
-@group(2) @binding(9) var<uniform> lamps:vec4<f32>;
+@group(2) @binding(9) var<storage, read> lamps:vec4<f32>;
 @group(2) @binding(10) var<uniform> solar:vec4<f32>;
 @group(2) @binding(11) var<uniform> sunlight:vec4<f32>;
 
@@ -59,11 +60,13 @@ fn environment(r:vec3<f32>,roughness:f32)->vec3<f32>{
 
 // Pair of vehicle-space dipped beams evaluated on receiving surfaces.
 fn headlights(pos:vec3<f32>)->vec3<f32>{
+    if pos.y>=1.25 {return vec3<f32>(0.);}
     let delta=pos.xz-lamps.xy;
     let distance_ahead=dot(delta,lamps.zw)-2.;
     if distance_ahead<=0. || distance_ahead>43. {return vec3<f32>(0.);}
     let lateral=abs(dot(delta,vec2<f32>(-lamps.w,lamps.z)));
     let spread=0.36+distance_ahead*0.24;
+    if lateral>0.72+spread*3. {return vec3<f32>(0.);}
     let dx=(vec2<f32>(lateral)-vec2<f32>(0.72,-0.72))/spread;
     let dy=(pos.y-0.58+distance_ahead*0.044)/(0.17+distance_ahead*0.095);
     let cones=exp(-1.6*dx*dx);
@@ -100,8 +103,7 @@ fn ember(in:VertexOutput,dir:vec3<f32>,footprint:f32)->vec3<f32>{
 }
 #endif
 #endif
-@fragment
-fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
+fn shade(in:VertexOutput) -> vec4<f32> {
 
     let pos=in.world_position.xyz;
     let ray=pos-view.world_position;
@@ -161,11 +163,13 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
             let p=pos.xz;
             let grain=hash(floor(p*46.));
             let wet=smoothstep(0.51,0.69,noise(p*0.39)*0.76+noise(p*2.7)*0.24);
-            let reflected=reflect(dir,vec3<f32>(0.,1.,0.));
-            let glint=distance(reflected,sun);
-            let sheen=ibl(reflected,1.)*0.31+sunlight.rgb*exp(-9.*glint)+head*0.12;
-            color=color*(0.78+0.36*grain)*(1.-wet*0.53)
-                +wet*sheen*(0.38+0.27*grain)*(1.-abs(dir.y));
+            color*= (0.78+0.36*grain)*(1.-wet*0.53);
+            if wet>0. {
+                let reflected=reflect(dir,vec3<f32>(0.,1.,0.));
+                let glint=distance(reflected,sun);
+                let sheen=ibl(reflected,1.)*0.31+sunlight.rgb*exp(-9.*glint)+head*0.12;
+                color+=wet*sheen*(0.38+0.27*grain)*(1.-abs(dir.y));
+            }
         }
 #endif
 #endif
@@ -197,4 +201,11 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
         color=mix(color,haze,fog);
     }
     return vec4<f32>(mix(color,vec3<f32>(0.82,0.84,0.91),0.16*drizzle(in.position.xy)),1.);
+}
+
+// All scene geometry is opaque. Apply Bevy's same curve after lighting and
+// fog, before the sRGB target, without an RGBA16F resolve or a HUD transform.
+@fragment
+fn fragment(in:VertexOutput)->@location(0) vec4<f32>{
+    return vec4<f32>(ACESFitted(shade(in).rgb),1.);
 }

@@ -6,11 +6,62 @@ use bevy::{
 };
 const SHADER: Handle<Shader> = weak_handle!("cdca43e1-17d0-41bd-b289-25b5bb700959");
 
+use bevy::render::{
+    extract_resource::{ExtractResource, ExtractResourcePlugin},
+    renderer::{RenderDevice, RenderQueue},
+    Render, RenderApp, RenderSet,
+};
+
+// Upload the exact pose for this render frame, even when the main world is
+// already simulating the next. Keep material bindings stable across frames.
+#[derive(Resource, Clone, ExtractResource)]
+pub struct Beams {
+    pub buffer: Buffer,
+    pose: Vec4,
+}
+impl Beams {
+    pub fn new(device: &RenderDevice) -> Self {
+        let buffer = device.create_buffer(&BufferDescriptor {
+            label: Some("Headlight pose"),
+            size: 16,
+            usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self {
+            buffer,
+            pose: Vec4::new(0., 0., 0., -1.),
+        }
+    }
+}
+fn follow_vehicle(car: Single<&Transform, With<crate::Vehicle>>, mut lamps: ResMut<Beams>) {
+    let forward = car.forward();
+    let pose = Vec4::new(car.translation.x, car.translation.z, forward.x, forward.z);
+    if lamps.pose != pose {
+        lamps.pose = pose;
+    }
+}
+fn upload(lamps: Option<Res<Beams>>, queue: Res<RenderQueue>) {
+    let Some(lamps) = lamps else { return };
+    if !lamps.is_changed() {
+        return;
+    }
+    let mut bytes = [0u8; 16];
+    for (out, v) in bytes.chunks_exact_mut(4).zip(lamps.pose.to_array()) {
+        out.copy_from_slice(&v.to_le_bytes());
+    }
+    queue.write_buffer(&lamps.buffer, 0, &bytes);
+}
 pub struct Evening;
 impl Plugin for Evening {
     fn build(&self, app: &mut App) {
         load_internal_asset!(app, SHADER, "evening.wgsl", Shader::from_wgsl);
-        app.add_plugins(MaterialPlugin::<Surface>::default());
+        app.add_plugins((
+            MaterialPlugin::<Surface>::default(),
+            ExtractResourcePlugin::<Beams>::default(),
+        ))
+        .add_systems(PostUpdate, follow_vehicle);
+        app.sub_app_mut(RenderApp)
+            .add_systems(Render, upload.in_set(RenderSet::PrepareResources));
     }
 }
 
@@ -32,8 +83,8 @@ pub struct Surface {
     #[texture(7)]
     #[sampler(8)]
     pub filtered: Handle<Image>,
-    #[uniform(9)]
-    pub headlights: Vec4,
+    #[storage(9, read_only, buffer)]
+    pub headlights: Buffer,
     #[uniform(10)]
     pub sun: Vec4,
     #[uniform(11)]

@@ -201,17 +201,6 @@ pub fn refresh(
         *paint = (s.model, s.paint, s.car.dents, s.imported, race);
     }
     let grid = s.phase == Phase::Grid;
-    if !grid {
-        let (x, z, yaw) = course(s.car.meters, s.car.lane);
-        let (sin, cos) = (yaw + s.car.angle).sin_cos();
-        let pose = Vec4::new(x, z, -sin, -cos);
-        if surfaces
-            .get(&road_material.0)
-            .is_some_and(|m| m.headlights != pose)
-        {
-            surfaces.get_mut(&road_material.0).unwrap().headlights = pose;
-        }
-    }
     let wanted = game_core::window(s.car.meters);
     let mut loaded = [false; 7];
     for (entity, Chunk(index, detail, revision)) in &chunks {
@@ -485,11 +474,13 @@ fn circuit(detail: usize, index: i32, rails: &game_core::Rails) -> Batch {
     b
 }
 pub fn setup(
+    device: Res<bevy::render::renderer::RenderDevice>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<Surface>>,
     mut images: ResMut<Assets<Image>>,
 ) {
+    let beams = crate::weather::Beams::new(&device);
     let paint = mats.add(Surface {
         layer: Layer::Vehicle,
         outdoors: 0.,
@@ -503,10 +494,11 @@ pub fn setup(
             include_bytes!(concat!(env!("OUT_DIR"), "/probes.bin")),
             256,
         )),
-        headlights: Vec4::new(0., 0., 0., -1.),
+        headlights: beams.buffer.clone(),
         sun: Vec3::from(environment::SUN).extend(0.),
         tint: Vec3::from(environment::TINT).extend(1.),
     });
+    commands.insert_resource(beams);
     let base = mats.get(&paint).unwrap().clone();
     commands.insert_resource(RoadMaterial(mats.add(Surface {
         outdoors: 1.,
@@ -551,12 +543,8 @@ pub fn setup(
     ));
     commands.spawn((
         Camera3d::default(),
-        Camera {
-            hdr: true,
-            ..default()
-        },
         Msaa::Off,
         bevy::pbr::ShadowFilteringMethod::Hardware2x2,
-        bevy::core_pipeline::tonemapping::Tonemapping::AcesFitted,
+        bevy::core_pipeline::tonemapping::Tonemapping::None,
     ));
 }
