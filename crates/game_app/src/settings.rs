@@ -186,7 +186,7 @@ pub fn sync(
 #[derive(Resource, Default)]
 pub struct Pacing {
     pub wait_ms: f32,
-    hz: i32,
+    pub hz: i32,
     refresh: Option<Instant>,
 }
 pub fn pace(

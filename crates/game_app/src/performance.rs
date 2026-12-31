@@ -2,6 +2,49 @@ use super::*;
 use bevy::diagnostic::DiagnosticsStore;
 use std::time::Instant;
 
+use bevy::render::{renderer::render_system, view::prepare_windows, Render, RenderApp, RenderSet};
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
+
+// One nonblocking snapshot shared by the pipelined render and app schedules.
+// Each half stores elapsed microseconds on the render thread.
+#[derive(Resource, Default, Clone)]
+struct RenderTimes(Arc<AtomicU64>);
+#[derive(Resource, Default)]
+struct Timer {
+    start: Option<Instant>,
+    acquire: u64,
+}
+fn mark(mut timer: ResMut<Timer>) {
+    timer.start = Some(Instant::now());
+}
+fn mark_submit(mut timer: ResMut<Timer>) {
+    timer.start = Some(Instant::now());
+}
+fn acquired(mut timer: ResMut<Timer>) {
+    timer.acquire = timer
+        .start
+        .take()
+        .unwrap()
+        .elapsed()
+        .as_micros()
+        .min(u32::MAX as u128) as u64;
+}
+fn submitted(mut timer: ResMut<Timer>, times: Res<RenderTimes>) {
+    let submit = timer
+        .start
+        .take()
+        .unwrap()
+        .elapsed()
+        .as_micros()
+        .min(u32::MAX as u128) as u64;
+    times
+        .0
+        .store((timer.acquire << 32) | submit, Ordering::Relaxed);
+}
+
 pub struct FrameReport;
 #[derive(Resource)]
 struct Profiling;
@@ -14,6 +57,22 @@ impl Plugin for FrameReport {
             .add_systems(First, start.after(settings::pace))
             .init_resource::<Start>()
             .add_systems(Last, collect.after(audio::update));
+        let times = RenderTimes::default();
+        app.insert_resource(times.clone());
+        app.sub_app_mut(RenderApp)
+            .insert_resource(times)
+            .init_resource::<Timer>()
+            .add_systems(
+                Render,
+                (
+                    mark.in_set(RenderSet::ManageViews).before(prepare_windows),
+                    acquired
+                        .in_set(RenderSet::ManageViews)
+                        .after(prepare_windows),
+                    mark_submit.in_set(RenderSet::Render).before(render_system),
+                    submitted.in_set(RenderSet::Render).after(render_system),
+                ),
+            );
         // GPU query readbacks are opt-in and never required for normal play.
         if settings::activity_int("profileRender") == 1 {
             app.insert_resource(Profiling)
@@ -34,6 +93,8 @@ struct Samples {
     update: f32,
     sleep: f32,
     active: bool,
+    acquire: f32,
+    submit: f32,
 }
 fn collect(
     s: Res<Session>,
@@ -44,6 +105,7 @@ fn collect(
     mut samples: Local<Samples>,
     mut report: ResMut<Summary>,
     diag: Res<DiagnosticsStore>,
+    times: Res<RenderTimes>,
     profile: Option<Res<Profiling>>,
 ) {
     if !options.fps || s.phase != Phase::Driving {
@@ -57,9 +119,14 @@ fn collect(
         samples.frame.clear();
         samples.update = 0.;
         samples.sleep = 0.;
+        samples.acquire = 0.;
+        samples.submit = 0.;
         samples.active = true;
         return;
     }
+    let snapshot = times.0.load(Ordering::Relaxed);
+    samples.acquire += (snapshot >> 32) as f32 * 0.001;
+    samples.submit += (snapshot as u32) as f32 * 0.001;
     samples.frame.push(time.delta_secs() * 1000.);
     samples.sleep += pacing.wait_ms;
     samples.update += stamp.0.unwrap().elapsed().as_secs_f32() * 1000.;
@@ -105,6 +172,16 @@ fn collect(
     } else {
         report.0 = format!("ms  FRAME {mean:.1}  P95 {p95:.1}  UPD {update:.1}  CAP {wait:.1}");
     }
+    let acq = samples.acquire / count as f32;
+    let submit = samples.submit / count as f32;
+    use std::fmt::Write;
+    let _ = write!(
+        report.0,
+        "\n{} Hz   TARGET {}   WAIT {wait:.1}   ACQ {acq:.1}   RENDER {submit:.1}",
+        pacing.hz, options.cap
+    );
+    samples.acquire = 0.;
+    samples.submit = 0.;
     samples.frame.clear();
     samples.update = 0.;
 }

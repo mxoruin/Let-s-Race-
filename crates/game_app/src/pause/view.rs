@@ -286,7 +286,7 @@ fn bounds(p: Piece, l: &Layout, k: f32) -> Rect {
             let end = r - [156., 88., 0.][i];
             block(end - 66., t + 56., 66., 12.)
         }
-        Footer => block(r - 300., l.bottom - 15., 300., 15.),
+        Footer => block(r - 340., l.bottom - 28., 340., 28.),
         Dialog => d,
         Question => block(d.min.x + 2.5 * u, d.min.y + 2. * u, d.width() - 5. * u, 28.),
         Warning => block(

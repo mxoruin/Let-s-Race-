@@ -1,3 +1,9 @@
+## 0.1.41 • Android frame pacing
+
+- Fix missing startup car texture coordinates. Request the selected frame rate on Android 11+ surfaces. Reserve GPU pass queries for GPU (restart) or explicit profiling runs.
+- Pause with FPS enabled to inspect refresh rate, target, limiter sleep, window acquisition and render-thread timings. Phone performance remains unverified.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.40 • Android frame timing
 
 - FPS Counter On now enables pass timing on startup. The pause screen identifies GPU measurements and CPU fallback. Select Light and restart for a counter without profiling overhead.

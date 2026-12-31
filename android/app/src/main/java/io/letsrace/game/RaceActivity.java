@@ -90,7 +90,7 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
     }
     public int profileRender(){
         int fps = getSharedPreferences("lr-settings-v1", MODE_PRIVATE).getInt("FPS", 0);
-        return getIntent().getBooleanExtra("profile_render", fps == 1 || fps == 2) ? 1 : 0;
+        return getIntent().getBooleanExtra("profile_render", fps == 2) ? 1 : 0;
     }
     public int surfaceSize(){ return surface; }
     public int captureTick(){return getIntent().getIntExtra("capture_frame",-1)+1;}
@@ -165,8 +165,24 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
         if(haptic) runOnUiThread(()->getWindow().getDecorView().performHapticFeedback(
             android.view.HapticFeedbackConstants.VIRTUAL_KEY));
     }
+    private android.view.Surface gameSurface;
+    private void requestCadence(Preferences.Draft draft) {
+        if (Build.VERSION.SDK_INT >= 30 && gameSurface != null && gameSurface.isValid()) {
+            float target = draft.get(Preferences.RATE) == 0 ? 30f : 60f;
+            gameSurface.setFrameRate(target, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+        }
+    }
+    @Override public void surfaceCreated(android.view.SurfaceHolder holder) {
+        super.surfaceCreated(holder);
+        gameSurface = holder.getSurface();
+        requestCadence(Preferences.read(this));
+    }
+    @Override public void surfaceDestroyed(android.view.SurfaceHolder holder) {
+        gameSurface = null;
+        super.surfaceDestroyed(holder);
+    }
     void applySound(Preferences.Draft draft){
-        audio.volumes(draft); audio.cue(RaceMixer.APPLY); configureSensors(draft);
+        requestCadence(draft); audio.volumes(draft); audio.cue(RaceMixer.APPLY); configureSensors(draft);
     }
     private void configureSensors(Preferences.Draft d){
         haptic=d.get(Preferences.HAPTIC)==1;

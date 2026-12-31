@@ -151,25 +151,7 @@ pub fn refresh(
                 *c = *c * (1. - crush) + crush * 0.25;
             }
         }
-        let lamp_coords: Vec<[f32; 2]> = body.points.iter().map(|&[x, _, z]| [x, z]).collect();
-        let geometry = {
-            // Object-space flake coordinates stay glued to the metal as the car turns.
-            let uv: Vec<[f32; 2]> = body
-                .points
-                .iter()
-                .map(|&[x, y, z]| [x + 0.73 * y, z - 0.57 * y])
-                .collect();
-            let mut mesh = body
-                .mesh()
-                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv);
-            if let Some(normals) = source_normals {
-                mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals.clone());
-            } else {
-                mesh.compute_normals();
-            }
-            mesh
-        };
-        car.0 = meshes.add(geometry.with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, lamp_coords));
+        car.0 = meshes.add(vehicle_mesh(body, source_normals));
         *paint = (s.model, s.paint, s.car.dents, s.imported, race);
     }
     let grid = s.phase == Phase::Grid;
@@ -565,7 +547,7 @@ pub fn setup(
     commands.spawn((
         Vehicle,
         bevy::pbr::NotShadowCaster,
-        Mesh3d(meshes.add(cars::build(0, 0).mesh())),
+        Mesh3d(meshes.add(vehicle_mesh(cars::build(0, 0), None))),
         MeshMaterial3d(paint),
     ));
     commands.spawn((
@@ -574,4 +556,27 @@ pub fn setup(
         bevy::pbr::ShadowFilteringMethod::Hardware2x2,
         crate::visuals::output(),
     ));
+}
+
+// The startup vehicle and imported models must use the same shader inputs.
+fn vehicle_mesh(body: Batch, source_normals: Option<&Vec<[f32; 3]>>) -> Mesh {
+    let lamp_coords: Vec<[f32; 2]> = body.points.iter().map(|&[x, _, z]| [x, z]).collect();
+    let geometry = {
+        // Object-space flake coordinates stay glued to the metal as the car turns.
+        let uv: Vec<[f32; 2]> = body
+            .points
+            .iter()
+            .map(|&[x, y, z]| [x + 0.73 * y, z - 0.57 * y])
+            .collect();
+        let mut mesh = body
+            .mesh()
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+        if let Some(normals) = source_normals {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals.clone());
+        } else {
+            mesh.compute_normals();
+        }
+        mesh
+    };
+    geometry.with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, lamp_coords)
 }
