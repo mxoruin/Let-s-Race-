@@ -1,3 +1,9 @@
+## 0.1.38 • Android rendering
+
+- Merged the city and tyre effects into the main 3D pass. Cull offscreen instances and draw projecting facade details before walls.
+- Cache instance rotations, move surface projection to vertices and skip unused rust samples. Preserve resolution, geometry, material maps, lighting and filtering.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.37 • Drift handling and chase camera
 
 - Rear slip, progressive handbrake lock, countersteer recovery and speed-sensitive camera motion. Steer into a bend, tap the handbrake and steer back to catch the slide.

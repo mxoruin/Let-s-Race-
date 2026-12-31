@@ -302,15 +302,18 @@ impl Plot {
 impl Batches {
     fn place(&mut self, k: Kind, p: Vec3, s: Vec3, yaw: f32, pitch: f32, rgb: u32, lit: f32) {
         let c = Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8).to_linear();
+        // Store the rotation once per instance. Only cables have pitch, so
+        // their small sine fits in the otherwise unused wall flag channel.
+        let (sin, cos) = yaw.sin_cos();
         self.0[k as usize].push([
             p.x,
             p.y,
             p.z,
-            yaw,
+            cos,
             s.x,
             s.y,
             s.z,
-            pitch,
+            sin,
             c.red,
             c.green,
             c.blue,
@@ -323,7 +326,7 @@ impl Batches {
             },
             (p.x * 1.72 + p.z * 2.39).sin(),
             if matches!(k, Pipe | Wire) { 1. } else { 0. },
-            if k == Wall { 1. } else { 0. },
+            if k == Wall { 1. } else { pitch.sin() },
         ]);
     }
     fn street(&mut self, m: f32) {

@@ -1,19 +1,22 @@
 use super::*;
 use bevy::{
     asset::{load_internal_asset, weak_handle},
-    core_pipeline::core_3d::{
-        graph::{Core3d, Node3d},
-        CORE_3D_DEPTH_FORMAT,
+    core_pipeline::core_3d::{Opaque3d, Opaque3dBatchSetKey, Opaque3dBinKey, CORE_3D_DEPTH_FORMAT},
+    ecs::{
+        component::Tick,
+        query::ROQueryItem,
+        system::{lifetimeless::SRes, SystemParamItem},
     },
-    ecs::query::QueryItem,
     render::{
         mesh::VertexBufferLayout,
-        render_graph::{
-            NodeRunError, RenderGraphApp, RenderGraphContext, RenderLabel, ViewNode, ViewNodeRunner,
+        primitives::{Frustum, Sphere},
+        render_phase::{
+            AddRenderCommand, BinnedRenderPhaseType, DrawFunctions, InputUniformIndex,
+            RenderCommand, RenderCommandResult, TrackedRenderPass, ViewBinnedRenderPhases,
         },
         render_resource::*,
-        renderer::{RenderContext, RenderDevice, RenderQueue},
-        view::{ExtractedView, ViewDepthTexture, ViewTarget},
+        renderer::{RenderDevice, RenderQueue},
+        view::{ExtractedView, ViewTarget},
         Render, RenderApp, RenderSet,
     },
 };
@@ -25,11 +28,8 @@ const SHADER: Handle<Shader> = weak_handle!("03dc6e97-5242-45c1-8c14-338304ec537
 pub(super) fn install(app: &mut App) {
     load_internal_asset!(app, SHADER, "city.wgsl", Shader::from_wgsl);
     app.sub_app_mut(RenderApp)
-        .add_render_graph_node::<ViewNodeRunner<AvenueNode>>(Core3d, CityLabel)
-        .add_render_graph_edges(
-            Core3d,
-            (Node3d::EndMainPass, CityLabel, Node3d::Tonemapping),
-        )
+        .add_render_command::<Opaque3d, DrawCity>()
+        .add_systems(Render, queue_city.in_set(RenderSet::Queue))
         .add_systems(Render, prepare_gpu.in_set(RenderSet::PrepareResources));
 }
 #[derive(Resource)]
@@ -47,6 +47,8 @@ struct CityGpu {
     stats: AtomicBool,
     source: Option<Arc<Batches>>,
     staging: Vec<Record>,
+    visible: Vec<bool>,
+    previous_clip: Option<Mat4>,
 }
 fn stream_layout(start: u32, count: u32, step_mode: VertexStepMode) -> VertexBufferLayout {
     VertexBufferLayout {
@@ -212,12 +214,15 @@ impl CityGpu {
             stats: AtomicBool::new(false),
             source: None,
             staging: vec![],
+            visible: vec![],
+            previous_clip: None,
         }
     }
 }
 fn prepare_gpu(
     mut commands: Commands,
     city: Option<Res<VisibleCity>>,
+    views: Query<&ExtractedView, With<bevy::render::camera::ExtractedCamera>>,
     gpu: Option<ResMut<CityGpu>>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
@@ -238,21 +243,73 @@ fn prepare_gpu(
         }
         return;
     };
-    if gpu.source.as_ref().is_some_and(|s| Arc::ptr_eq(s, batch)) {
+    let Some(view) = views.iter().find(|view| view.hdr) else {
+        return;
+    };
+    let clip = view
+        .clip_from_world
+        .unwrap_or_else(|| view.clip_from_view * view.world_from_view.compute_matrix().inverse());
+    let gpu = &mut *gpu;
+    let new_area = !gpu.source.as_ref().is_some_and(|s| Arc::ptr_eq(s, batch));
+    if !new_area && gpu.previous_clip == Some(clip) {
         return;
     }
-    let gpu = &mut *gpu;
-    gpu.source = Some(batch.clone());
+    gpu.previous_clip = Some(clip);
+    let mut data = [0f32; 20];
+    data[..16].copy_from_slice(&clip.to_cols_array());
+    data[16..].copy_from_slice(&view.world_from_view.translation().extend(1.).to_array());
+    queue.write_buffer(&gpu.uniform, 0, bytemuck::cast_slice(&data));
+
+    // Reject only fully offscreen templates. Lamp origins sit at their foot.
+    let frustum = Frustum::from_clip_from_world(&clip);
+    if new_area {
+        gpu.visible
+            .resize(batch.0.iter().map(Vec::len).sum(), false);
+        gpu.source = Some(batch.clone());
+    }
+    let mut changed = new_area;
+    let mut flags = gpu.visible.iter_mut();
+    for (kind, items) in KINDS.iter().zip(&batch.0) {
+        for item in items {
+            let radius = if *kind == Lamp {
+                9.
+            } else {
+                Vec3::from_slice(&item[4..]).length() * 0.6 + 0.05
+            };
+            let visible = frustum.intersects_sphere(
+                &Sphere {
+                    center: Vec3::from_slice(item).into(),
+                    radius,
+                },
+                false,
+            );
+            let flag = flags.next().unwrap();
+            changed |= visible != *flag;
+            *flag = visible;
+        }
+    }
+    if !changed {
+        return;
+    }
     gpu.draws.clear();
     gpu.staging.clear();
+    let mut flags = gpu.visible.iter();
     for (mesh, items) in gpu.ranges.iter().zip(&batch.0) {
-        if items.is_empty() {
-            continue;
-        }
         let start = gpu.staging.len() as u32;
-        gpu.staging.extend_from_slice(items);
-        gpu.draws
-            .push((mesh.clone(), start..gpu.staging.len() as u32));
+        for item in items {
+            if *flags.next().unwrap() {
+                gpu.staging.push(*item);
+            }
+        }
+        let end = gpu.staging.len() as u32;
+        if end > start {
+            gpu.draws.push((mesh.clone(), start..end));
+        }
+    }
+    // Projecting frames, ledges and glass mask expensive wall shading.
+    gpu.draws.reverse();
+    if gpu.staging.is_empty() {
+        return;
     }
     let bytes = bytemuck::cast_slice(&gpu.staging);
     if gpu
@@ -268,53 +325,76 @@ fn prepare_gpu(
         }));
     }
     queue.write_buffer(gpu.instances.as_ref().unwrap(), 0, bytes);
-    gpu.stats.store(true, Ordering::Relaxed);
+    if new_area {
+        gpu.stats.store(true, Ordering::Relaxed);
+    }
 }
-#[derive(RenderLabel, Hash, Debug, Clone, PartialEq, Eq)]
-struct CityLabel;
-#[derive(Default)]
-struct AvenueNode;
-impl ViewNode for AvenueNode {
-    type ViewQuery = (
-        &'static ExtractedView,
-        &'static ViewTarget,
-        &'static ViewDepthTexture,
-    );
-    fn run<'w>(
-        &self,
-        _: &mut RenderGraphContext,
-        ctx: &mut RenderContext<'w>,
-        (view, target, depth): QueryItem<'w, Self::ViewQuery>,
-        world: &'w World,
-    ) -> Result<(), NodeRunError> {
-        let Some(gpu) = world.get_resource::<CityGpu>() else {
-            return Ok(());
-        };
-        if gpu.draws.is_empty() || !view.hdr {
-            return Ok(());
+// Use the opaque pass before the sky. Avoid a second HDR/depth load and store.
+fn queue_city(
+    views: Query<(Entity, &ExtractedView), With<bevy::render::camera::ExtractedCamera>>,
+    city: Option<Res<VisibleCity>>,
+    gpu: Option<Res<CityGpu>>,
+    mut phases: ResMut<ViewBinnedRenderPhases<Opaque3d>>,
+    functions: Res<DrawFunctions<Opaque3d>>,
+    mut tick: Local<Tick>,
+) {
+    let Some(gpu) = gpu else { return };
+    if !city.is_some_and(|c| c.0.is_some()) {
+        return;
+    }
+    for (entity, view) in &views {
+        if !view.hdr {
+            continue;
         }
-        let Some(pipeline) = world
-            .resource::<PipelineCache>()
-            .get_render_pipeline(gpu.pipeline)
-        else {
-            return Ok(());
+        let Some(phase) = phases.get_mut(&view.retained_view_entity) else {
+            continue;
         };
-        let clip = view.clip_from_world.unwrap_or_else(|| {
-            view.clip_from_view * view.world_from_view.compute_matrix().inverse()
-        });
-        let mut data = [0f32; 20];
-        data[..16].copy_from_slice(&clip.to_cols_array());
-        data[16..].copy_from_slice(&view.world_from_view.translation().extend(1.).to_array());
-        world
-            .resource::<RenderQueue>()
-            .write_buffer(&gpu.uniform, 0, bytemuck::cast_slice(&data));
-        let mut pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
-            label: Some("Avenue"),
-            color_attachments: &[Some(target.get_color_attachment())],
-            depth_stencil_attachment: Some(depth.get_attachment(StoreOp::Store)),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
+        let now = tick.get().wrapping_add(1);
+        tick.set(now);
+        phase.add(
+            Opaque3dBatchSetKey {
+                pipeline: gpu.pipeline,
+                draw_function: functions.read().id::<DrawCity>(),
+                material_bind_group_index: None,
+                vertex_slab: default(),
+                index_slab: None,
+                lightmap_slab: None,
+            },
+            Opaque3dBinKey {
+                asset_id: SHADER.id().untyped(),
+            },
+            (entity, view.retained_view_entity.main_entity),
+            InputUniformIndex::default(),
+            BinnedRenderPhaseType::NonMesh,
+            *tick,
+        );
+    }
+}
+struct DrawCity;
+impl RenderCommand<Opaque3d> for DrawCity {
+    type ViewQuery = ();
+    type ItemQuery = ();
+    type Param = (
+        SRes<CityGpu>,
+        SRes<PipelineCache>,
+        SRes<RenderQueue>,
+        Option<SRes<tyre_fx::Spray>>,
+    );
+    fn render<'w>(
+        _: &Opaque3d,
+        _: ROQueryItem<'w, Self::ViewQuery>,
+        _: Option<ROQueryItem<'w, Self::ItemQuery>>,
+        (gpu, cache, queue, fx): SystemParamItem<'w, '_, Self::Param>,
+        pass: &mut TrackedRenderPass<'w>,
+    ) -> RenderCommandResult {
+        let gpu = gpu.into_inner();
+        let cache = cache.into_inner();
+        let Some(pipeline) = cache.get_render_pipeline(gpu.pipeline) else {
+            return RenderCommandResult::Skip;
+        };
+        if gpu.draws.is_empty() {
+            return RenderCommandResult::Skip;
+        }
         pass.set_render_pipeline(pipeline);
         pass.set_bind_group(0, &gpu.bind, &[]);
         pass.set_vertex_buffer(0, gpu.vertices.slice(..));
@@ -327,15 +407,9 @@ impl ViewNode for AvenueNode {
             copies += instances.len();
             calls += 1;
         }
-        if let Some(fx) = world
-            .get_resource::<tyre_fx::Spray>()
-            .filter(|fx| fx.count > 0)
-        {
-            if let Some(trails) = world
-                .resource::<PipelineCache>()
-                .get_render_pipeline(gpu.tyre_pipeline)
-            {
-                world.resource::<RenderQueue>().write_buffer(
+        if let Some(fx) = fx.filter(|fx| fx.count > 0) {
+            if let Some(trails) = cache.get_render_pipeline(gpu.tyre_pipeline) {
+                queue.write_buffer(
                     &gpu.tyre_buffer,
                     0,
                     bytemuck::cast_slice(&fx.data[..fx.count]),
@@ -349,6 +423,6 @@ impl ViewNode for AvenueNode {
         if gpu.stats.swap(false, Ordering::Relaxed) {
             info!("CityDraw copies={copies} calls={calls}");
         }
-        Ok(())
+        RenderCommandResult::Success
     }
 }

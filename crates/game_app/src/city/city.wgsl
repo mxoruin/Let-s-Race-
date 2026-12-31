@@ -8,37 +8,40 @@ struct CityView {
 @group(0) @binding(0) var<uniform> camera: CityView;
 struct Output {
     @builtin(position) position: vec4<f32>,
-    @location(0) color: vec4<f32>,
-    @location(1) normal: vec4<f32>,
-    @location(2) world: vec3<f32>,
+    @location(0) @interpolate(flat) color: vec4<f32>,
+    @location(1) @interpolate(flat) normal: vec4<f32>,
+    @location(2) coords: vec3<f32>,
     @location(3) @interpolate(flat) finish:vec4<f32>,
     @location(4) ray:vec3<f32>,
+    @location(5) @interpolate(flat) axis:vec3<f32>,
 }
 @vertex fn vertex(@location(0) local: vec4<f32>, @location(1) normal: vec4<f32>,
     @location(2) origin: vec4<f32>, @location(3) dims: vec4<f32>, @location(4) paint: vec4<f32>, @location(5) finish:vec4<f32>) -> Output {
-    let c = cos(origin.w);
-    let s = sin(origin.w);
-    let a = cos(dims.w);
-    let b = sin(dims.w);
+    let c=origin.w;
+    let s=dims.w;
+    let wall=finish.w==1.;
+    let b=select(finish.w,0.,wall);
+    let a=sqrt(1.-b*b);
     let rot = mat3x3<f32>(vec3<f32>(c*a,b,-s*a),vec3<f32>(-c*b,a,s*b),vec3<f32>(s,0.,c));
     let p = origin.xyz + rot * (local.xyz * dims.xyz);
     let n = normalize(rot * (normal.xyz / dims.xyz));
     var out:Output;
     out.position=camera.clip*vec4<f32>(p,1.);
-    out.world=p;
+    let t=tangent(n);
+    out.axis=t;
+    out.coords=vec3<f32>(dot(p,t),dot(p,cross(n,t)),p.y);
     out.ray=camera.eye.xyz-p;
     out.normal=vec4<f32>(n,normal.w);
     out.color=vec4<f32>(paint.rgb*local.w,paint.w);
-    out.finish=finish;
+    out.finish=vec4<f32>(finish.xyz,select(0.,1.,wall));
     return out;
 }
 
 @fragment fn fragment(in:Output)->@location(0) vec4<f32>{
     let k=i32(in.finish.x);
-    let t=tangent(in.normal.xyz);
-    let b=cross(in.normal.xyz,t);
-    let p=in.world;
-    let metres=vec2<f32>(dot(p,t),dot(p,b));
+    let t=in.axis;
+    let metres=in.coords.xy;
+    let height=in.coords.z;
     let size=select(select(vec2<f32>(1.),vec2<f32>(2.4),k==1),vec2<f32>(1.76,1.2),k==0);
     let uv=metres/size;
     let base=textureSample(maps,filtering,uv,2*k);
@@ -51,18 +54,24 @@ struct Output {
 
     let tint=clamp(in.color.rgb*1.7+0.57,vec3<f32>(0.65),vec3<f32>(1.32));
     var albedo=select(base.rgb*tint,in.color.rgb*base.r*1.45,k==2);
-    let dirt=(1.-smoothstep(0.,2.2,p.y))*(0.24+0.16*stain);
-    let streak=textureSample(maps,filtering,metres*vec2<f32>(0.65,0.052),4).a;
-    let down=fract((p.y-0.95)/3.25);
-    let rust=select(0.,(1.-smoothstep(0.,0.22,1.-down))*smoothstep(0.77,0.82,streak)*0.43,in.finish.w>0.5 && in.finish.y>0.1);
-    albedo=mix(albedo,vec3<f32>(0.22,0.064,0.018),rust);
+    let dirt=(1.-smoothstep(0.,2.2,height))*(0.24+0.16*stain);
+    let down=fract((height-0.95)/3.25);
+    var rust=0.;
+    let streak_uv=metres*vec2<f32>(0.65,0.052);
+    let dx=dpdx(streak_uv);
+    let dy=dpdy(streak_uv);
+    if in.finish.w>0.5 && in.finish.y>0.1 && down>0.78 && height>3.5 {
+        let streak=textureSampleGrad(maps,filtering,streak_uv,4,dx,dy).a;
+        rust=(1.-smoothstep(0.,0.22,1.-down))*smoothstep(0.77,0.82,streak)*0.43;
+        albedo=mix(albedo,vec3<f32>(0.22,0.064,0.018),rust);
+    }
     albedo=min(vec3<f32>(0.8),albedo*(1.-dirt)*(0.78+0.36*stain+0.055*in.finish.y));
     // Recesses catch less warm skylight beneath projecting ledges.
     let recess=1.-0.26*(1.-smoothstep(0.,0.105,1.-down))*in.finish.w;
     albedo*=recess;
     let rough=clamp(detail.z+dirt*0.35+rust*0.3,0.05,1.);
     let f0=mix(vec3<f32>(0.04),albedo,metal);
-    let sky=vec3<f32>(0.53,0.62,0.77)*(0.72+n.y*0.25+0.28*smoothstep(0.,22.,p.y));
+    let sky=vec3<f32>(0.53,0.62,0.77)*(0.72+n.y*0.25+0.28*smoothstep(0.,22.,height));
     let sun=vec3<f32>(1.32,0.77,0.41);
     let fresnel=f0+(1.-f0)*pow(1.-saturate(dot(n,v)),5.);
     let reflection=mix(vec3<f32>(0.1,0.13,0.19),vec3<f32>(0.87,0.65,0.5),smoothstep(-0.2,0.4,reflect(-v,n).y));
