@@ -8,6 +8,35 @@ use std::sync::{
     Arc,
 };
 
+use bevy::log::{
+    tracing::span::{Attributes, Id},
+    tracing_subscriber::{layer::Context, Layer, Registry},
+};
+
+// Bevy 0.16 wraps view cleanup and SurfaceTexture::present in this span.
+// Only report a value when the renderer actually emitted the span.
+pub struct PresentLayer;
+struct PresentStart(Instant);
+static PRESENT_US: AtomicU64 = AtomicU64::new(0);
+impl Layer<Registry> for PresentLayer {
+    fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: Context<'_, Registry>) {
+        if attrs.metadata().name() == "present_frames" {
+            if let Some(span) = ctx.span(id) {
+                span.extensions_mut().insert(PresentStart(Instant::now()));
+            }
+        }
+    }
+    fn on_close(&self, id: Id, ctx: Context<'_, Registry>) {
+        if let Some(span) = ctx.span(&id) {
+            if span.name() == "present_frames" {
+                if let Some(start) = span.extensions().get::<PresentStart>() {
+                    PRESENT_US.store(start.0.elapsed().as_micros() as u64 + 1, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+}
+
 // One nonblocking snapshot shared by the pipelined render and app schedules.
 // Each half stores elapsed microseconds on the render thread.
 #[derive(Resource, Default, Clone)]
@@ -95,6 +124,8 @@ struct Samples {
     active: bool,
     acquire: f32,
     submit: f32,
+    present: f32,
+    measured: usize,
 }
 fn collect(
     s: Res<Session>,
@@ -121,8 +152,15 @@ fn collect(
         samples.sleep = 0.;
         samples.acquire = 0.;
         samples.submit = 0.;
+        samples.present = 0.;
+        samples.measured = 0;
         samples.active = true;
         return;
+    }
+    let present = PRESENT_US.swap(0, Ordering::Relaxed);
+    if present > 0 {
+        samples.present += (present - 1) as f32 * 0.001;
+        samples.measured += 1;
     }
     let snapshot = times.0.load(Ordering::Relaxed);
     samples.acquire += (snapshot >> 32) as f32 * 0.001;
@@ -174,10 +212,18 @@ fn collect(
     }
     let acq = samples.acquire / count as f32;
     let submit = samples.submit / count as f32;
+    let mode = if options.fast { "FAST" } else { "FIFO" };
+    let present = if samples.measured == 0 {
+        "--".to_string()
+    } else {
+        format!("{:.1}", samples.present / samples.measured as f32)
+    };
+    samples.present = 0.;
+    samples.measured = 0;
     use std::fmt::Write;
     let _ = write!(
         report.0,
-        "\n{} Hz   TARGET {}   WAIT {wait:.1}   ACQ {acq:.1}   RENDER {submit:.1}",
+        "\n{}Hz {mode} {}   WAIT {wait:.1}  ACQ {acq:.1}  REN {submit:.1}  PRES {present}",
         pacing.hz, options.cap
     );
     samples.acquire = 0.;
@@ -196,6 +242,10 @@ fn log_passes(
         return;
     }
     *next = time.elapsed_secs() + 3.;
+    info!(
+        "RaceProfile present sample {} us (+1, zero means unavailable)",
+        PRESENT_US.load(Ordering::Relaxed)
+    );
     for d in diag.iter() {
         let path = d.path().as_str();
         if path.starts_with("render/")

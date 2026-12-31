@@ -147,6 +147,7 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
 
     public int[] readSettings() {
         int[] values=Preferences.read(this).gameValues();
+        if (captureTick()>0 && getIntent().getBooleanExtra("capture_fast",false)) values[2]=2;
         System.arraycopy(safe,0,values,20,4);
         return values;
     }

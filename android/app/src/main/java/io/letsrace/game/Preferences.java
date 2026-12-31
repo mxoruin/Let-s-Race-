@@ -12,7 +12,7 @@ enum Preferences {
     EFFECTS(0,"Volume","Effects Volume",80,0,100),
     QUALITY(1,"Basic","Graphics Quality",1,"Low","High","Max","Custom"),
     SCREEN(1,"Basic","Screen Mode",0,"Full Screen"),
-    RATE(1,"Basic","Frame Rate",1,"30 FPS","60 FPS"),
+    RATE(1,"Basic","Frame Rate",1,"30 FPS","60 FPS","60 Fast"),
     DETAIL(1,"Advanced Graphics","Scenery Detail",1,"Low","High","Max"),
     FPS(1,"Advanced Graphics","FPS Counter",0,"Off","On","GPU (restart)","Light"),
     CAMERA(2,"Camera","Camera Mode",0,"Chase","Hood","Bumper"),

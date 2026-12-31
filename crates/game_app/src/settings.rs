@@ -10,6 +10,7 @@ pub struct Options {
     pub detail: usize,
     pub fps: bool,
     pub cap: u64,
+    pub fast: bool,
     pub camera: i32,
     pub fov: f32,
     pub steer: f32,
@@ -44,6 +45,7 @@ impl From<[i32; 24]> for Options {
         Self {
             detail: detail.clamp(0, 2) as usize,
             fps: fps != 0,
+            fast: cap == 2,
             cap: if cap == 0 { 30 } else { 60 },
             haptic: haptic != 0,
             camera,
@@ -157,7 +159,7 @@ pub fn resize(
 }
 pub fn sync(
     nav: Res<crate::transitions::Transition>,
-    window: Single<&Window>,
+    mut window: Single<&mut Window>,
     mut focused: Local<bool>,
     mut previous_size: Local<Vec2>,
     mut options: ResMut<Options>,
@@ -178,6 +180,14 @@ pub fn sync(
             Err(e) => error!("Settings read: {e}"),
             _ => (),
         }
+    }
+    let mode = if options.fast {
+        bevy::window::PresentMode::AutoNoVsync
+    } else {
+        bevy::window::PresentMode::Fifo
+    };
+    if window.present_mode != mode {
+        window.present_mode = mode;
     }
     *focused = window.focused;
 }
@@ -203,7 +213,7 @@ pub fn pace(
     }
     // The FIFO swapchain already paces a display running at the selected cap.
     // Keep the software cap for faster panels and unknown refresh rates.
-    if pacing.hz > 0 && pacing.hz as u64 <= options.cap {
+    if !options.fast && pacing.hz > 0 && pacing.hz as u64 <= options.cap {
         *clock = None;
         return;
     }
