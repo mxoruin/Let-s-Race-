@@ -18,6 +18,9 @@ impl Plugin for Evening {
 pub struct Surface {
     #[uniform(0)]
     pub outdoors: f32,
+    #[texture(1)]
+    #[sampler(2)]
+    pub cracks: Handle<Image>,
 }
 impl Material for Surface {
     fn fragment_shader() -> ShaderRef {

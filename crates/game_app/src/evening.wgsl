@@ -1,5 +1,8 @@
 #import bevy_pbr::forward_io::VertexOutput
 #import bevy_pbr::mesh_view_bindings::{view, globals}
+#import bevy_pbr::shadows::fetch_directional_shadow
+@group(2) @binding(1) var cracks: texture_2d<f32>;
+@group(2) @binding(2) var crack_sampler: sampler;
 @group(2) @binding(0) var<uniform> outdoors: f32;
 
 fn hash(p:vec2<f32>) -> f32 {
@@ -68,6 +71,22 @@ fn fragment(in:VertexOutput) -> @location(0) vec4<f32> {
             let sheen=vec3<f32>(0.20,0.21,0.27)+vec3<f32>(1.,0.46,0.16)*exp(-9.*glint);
             color=color*(0.78+0.36*grain)*(1.-wet*0.53)
                 +wet*sheen*(0.38+0.27*grain)*(1.-abs(dir.y));
+        }
+        var bias_normal=vec3<f32>(0.,1.,0.);
+#ifdef VERTEX_TANGENTS
+        let n=normalize(in.world_normal);
+        let t=normalize(in.world_tangent.xyz);
+        let b=normalize(cross(n,t))*in.world_tangent.w;
+        let detail=textureSampleLevel(cracks,crack_sampler,in.uv,0.).xyz*2.-1.;
+        let strength=1.-smoothstep(12.,46.,length(ray));
+        let rock=normalize(n+strength*(t*detail.x+b*detail.y)/max(detail.z,0.2));
+        color*=0.68+0.38*rock.y+1.12*max(0.,dot(rock,sun));
+        bias_normal=n;
+#endif
+        let view_z=(view.view_from_world*in.world_position).z;
+        if view_z > -96. {
+            let visibility=fetch_directional_shadow(0u,in.world_position,bias_normal,view_z);
+            color*=1.-0.51*(1.-visibility)*(1.-smoothstep(70.,96.,-view_z));
         }
         let fog=1.-exp(-0.008*max(0.,length(ray)-9.));
         color=mix(color,haze,fog);

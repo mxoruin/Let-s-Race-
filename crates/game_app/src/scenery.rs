@@ -138,12 +138,23 @@ pub fn refresh(
             }
             let part = circuit(options.detail, index, &s.rails).mesh();
             let bounds = part.compute_aabb().unwrap();
-            commands.spawn((
-                Chunk(index, options.detail, s.rails.revision[index as usize]),
-                bounds,
-                Mesh3d(meshes.add(part)),
-                MeshMaterial3d(material.0.clone()),
-            ));
+            commands
+                .spawn((
+                    Chunk(index, options.detail, s.rails.revision[index as usize]),
+                    bounds,
+                    Mesh3d(meshes.add(part)),
+                    MeshMaterial3d(material.0.clone()),
+                ))
+                .with_children(|parent| {
+                    if let Some(side) = cliffs::side(index) {
+                        let rock = cliffs::mesh(index, side);
+                        parent.spawn((
+                            rock.compute_aabb().unwrap(),
+                            Mesh3d(meshes.add(rock)),
+                            MeshMaterial3d(material.0.clone()),
+                        ));
+                    }
+                });
         }
     }
     if *previous != Some((grid, options.detail)) {
@@ -160,6 +171,7 @@ pub fn refresh(
         *previous = Some((grid, options.detail));
     }
 }
+mod cliffs;
 mod garage;
 fn sky() -> Batch {
     let mut b = Batch::default();
@@ -292,6 +304,9 @@ fn circuit(detail: usize, index: i32, rails: &game_core::Rails) -> Batch {
                     }
                 }
             }
+            if cliffs::side(index) == Some(side) {
+                continue;
+            }
             for row in 0..=detail {
                 if row == 0 && detail == 0 && i % 2 != 0 {
                     continue;
@@ -357,11 +372,36 @@ pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<Surface>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
-    let paint = mats.add(Surface { outdoors: 0. });
-    commands.spawn((Track, Mesh3d::default(), MeshMaterial3d(paint.clone())));
+    let paint = mats.add(Surface {
+        outdoors: 0.,
+        cracks: images.add(cliffs::normal_map()),
+    });
+    commands.insert_resource(bevy::pbr::DirectionalLightShadowMap { size: 1024 });
+    commands.spawn((
+        DirectionalLight {
+            shadows_enabled: true,
+            shadow_normal_bias: 0.6,
+            ..default()
+        },
+        bevy::pbr::CascadeShadowConfigBuilder {
+            num_cascades: 1,
+            maximum_distance: 96.,
+            ..default()
+        }
+        .build(),
+        Transform::from_xyz(0.072, 0.118, -1.).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+    commands.spawn((
+        Track,
+        bevy::pbr::NotShadowCaster,
+        Mesh3d::default(),
+        MeshMaterial3d(paint.clone()),
+    ));
     commands.spawn((
         Vehicle,
+        bevy::pbr::NotShadowCaster,
         Mesh3d(meshes.add(cars::build(0, 0).mesh())),
         MeshMaterial3d(paint),
     ));

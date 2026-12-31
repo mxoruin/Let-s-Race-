@@ -1,3 +1,9 @@
+## 0.1.16 • Pine Ridge cliffs
+
+- Streamed rock faces on both sides of the circuit, with three layers of geometric displacement and normals recalculated across chunk boundaries.
+- A tiled tangent-space normal map adds fine fissures. Directional shadows fall across the cliffs, road and roadside scenery within 96 metres.
+- Includes the connected preview garage and extractable download credential. Downloaded cars are for non-commercial use only. See Car Credits in the garage.
+
 ## 0.1.15 • Downloadable garage preview
 
 - First launch downloads about 49 MB of GLBs. Retry interrupted transfers or use the built-in garage offline. Verified models stay available offline.
