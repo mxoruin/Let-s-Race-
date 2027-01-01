@@ -7,6 +7,9 @@ pub struct Capture {
     pub frame: Option<u32>,
     pub ao_only: bool,
     pub(crate) settled: u8,
+    moving: bool,
+    started: bool,
+    samples: Vec<f32>,
 }
 pub fn install(app: &mut App) {
     if settings::activity_int("auditLayers") == 1 {
@@ -18,6 +21,9 @@ pub fn install(app: &mut App) {
         frame,
         ao_only: settings::activity_int("captureAo") == 1,
         settled: 0,
+        moving: settings::activity_int("driveProbe") == 1,
+        started: false,
+        samples: Vec::new(),
     })
     .add_systems(PreUpdate, snapshot.after(settings::sync).before(ui::input));
 }
@@ -35,6 +41,7 @@ pub fn output() -> impl Bundle {
 }
 
 fn snapshot(
+    time: Res<Time<Real>>,
     mut capture: ResMut<Capture>,
     mut session: ResMut<Session>,
     mut options: ResMut<settings::Options>,
@@ -48,10 +55,15 @@ fn snapshot(
     if options.fps != testing {
         options.fps = testing;
     }
-    if capture.settled == 0 {
-        if session.preparing
-            || !cache.starting_grid_ready(options.detail)
-            || settings::activity_int("captureReady") != 1
+    let moving = capture.moving && capture.settled == 32;
+    if moving && capture.samples.len() == 120 {
+        return;
+    }
+    if capture.settled == 0 || moving {
+        if !moving
+            && (session.preparing
+                || !cache.starting_grid_ready(options.detail)
+                || settings::activity_int("captureReady") != 1)
         {
             return;
         }
@@ -59,13 +71,14 @@ fn snapshot(
         session.camera = options.camera as usize;
         session.laps = options.laps;
         let finish = options.laps as f32 * LENGTH;
-        let drift = settings::activity_int("captureDrift") != 0;
+        let drift = !moving && settings::activity_int("captureDrift") != 0;
         let Session {
             car, rails, tracks, ..
         } = &mut *session;
-        // Same driver as the game_core solo-run test. This is a one-shot replay,
-        // never steering assistance during interactive gameplay.
-        for tick in 0..frame {
+        // The probe advances one fixed physics tick per rendered frame after
+        // warm-up, covering the same road regardless of device performance.
+        let ticks = if moving { 1 } else { frame };
+        for tick in 0..ticks {
             let aim = game_core::heading(car.meters + 10.) - game_core::heading(car.meters);
             let sharp = (game_core::heading(car.meters + 60.) - game_core::heading(car.meters))
                 .abs()
@@ -78,7 +91,7 @@ fn snapshot(
                 throttle: 1.,
                 ..default()
             };
-            if drift && tick + 21 >= frame {
+            if !moving && drift && tick + 21 >= frame {
                 input.handbrake = true;
                 input.steer = 0.82;
             }
@@ -86,6 +99,24 @@ fn snapshot(
             tracks.record(car);
             if car.meters >= finish {
                 break;
+            }
+        }
+        if moving {
+            // The first interval still belongs to the stationary camera.
+            if !capture.started {
+                capture.started = true;
+                capture.samples.reserve_exact(120);
+            } else {
+                capture.samples.push(time.delta_secs() * 1000.);
+                if capture.samples.len() == 120 {
+                    capture.samples.sort_unstable_by(f32::total_cmp);
+                    info!(
+                        "LR_DRIVE mean={:.2} p95={:.2} meters={:.1}",
+                        capture.samples.iter().sum::<f32>() / 120.,
+                        capture.samples[113],
+                        car.meters
+                    );
+                }
             }
         }
     }

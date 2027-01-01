@@ -89,6 +89,7 @@ fn main() {
         .add_systems(First, settings::pace.before(bevy::time::TimeSystem))
         .add_systems(Last, audio::update);
     app.add_plugins(performance::FrameReport);
+    app.init_resource::<scenery::Library>();
     visuals::install(&mut app);
     resolve::install(&mut app);
     depth::install(&mut app);

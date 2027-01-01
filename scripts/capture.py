@@ -19,10 +19,13 @@ parser.add_argument("--compare-resolve", action="store_true", help="Compare stoc
 parser.add_argument("--probe-pause",action="store_true",help="Measure queue drain before presentation on a paused snapshot")
 parser.add_argument("--ao",action="store_true",help="Show ambient visibility only")
 parser.add_argument("--audit-layers", action="store_true", help="Measure the full scene and isolate each layer before saving")
+parser.add_argument("--drive-probe", action="store_true", help="Advance one physics tick per frame and time 120 moving frames")
 parser.add_argument("--max-mean-ms", type=float, help="Fail after capture if the direct path exceeds this frame budget")
 args = parser.parse_args()
-if args.max_mean_ms is not None and (not args.compare_resolve or not math.isfinite(args.max_mean_ms) or args.max_mean_ms <= 0):
-    parser.error("--max-mean-ms needs --compare-resolve and a finite positive budget")
+if args.drive_probe and (args.audit_layers or args.compare_resolve or args.probe_pause or args.ao):
+    parser.error("Run the moving test separately")
+if args.max_mean_ms is not None and (not (args.compare_resolve or args.drive_probe) or not math.isfinite(args.max_mean_ms) or args.max_mean_ms <= 0):
+    parser.error("--max-mean-ms needs --compare-resolve or --drive-probe and a finite positive budget")
 if args.audit_layers and (args.compare_resolve or args.probe_pause or args.ao):
     parser.error("Run the layer audit separately from other probes.")
 if args.ao and (args.compare_resolve or args.probe_pause):
@@ -66,6 +69,7 @@ if args.apk:
 adb("shell","am","start","-S","-n",package+"/.RaceActivity",
     "--ez","capture_ao",str(args.ao).lower(),
     "--ez","audit_layers",str(args.audit_layers).lower(),
+    "--ez","drive_probe",str(args.drive_probe).lower(),
     "--ez","compare_resolve",str(args.compare_resolve).lower(),
     "--ez","probe_pause",str(args.probe_pause).lower(),
     "--ez","capture_fast",str(args.fast).lower(),
@@ -83,6 +87,14 @@ def ready():
 
 
 print(wait_for(ready,"Capture timed out. Check installed build and asset downloads.",180))
+if args.drive_probe:
+    def drive():
+        time.sleep(2)
+        lines = adb("logcat","-d","--pid="+pid).splitlines()
+        return next((row for row in lines if "LR_DRIVE " in row),None)
+    result = wait_for(drive,"Moving test timed out",240)
+    print(result,flush=True)
+    mean = float(result.split("LR_DRIVE mean=")[1].split()[0])
 if args.audit_layers:
     def costs():
         time.sleep(2)

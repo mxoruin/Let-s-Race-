@@ -27,8 +27,9 @@ impl Props {
         self.place(Shape::Box(color), pos.into(), dims.into(), 0.);
     }
 }
-#[derive(Default)]
+#[derive(Resource, Default)]
 pub(crate) struct Library {
+    pub(crate) radii: HashMap<AssetId<Mesh>, f32>,
     pub(super) tree: [Handle<sakura::Tree>; 2],
     handles: HashMap<Shape, (Handle<Mesh>, Aabb)>,
     garage: Option<Entity>,
@@ -90,7 +91,28 @@ impl Library {
                 // Keep the local bounds for every later streamed instance.
                 let mesh = shape.mesh();
                 let bounds = mesh.compute_aabb().expect("nonempty prop");
-                (meshes.add(mesh), bounds)
+                // Fit a yaw-invariant cylinder from actual vertices before
+                // render-only data leaves the main world. A box diagonal
+                // substantially overestimates round tree crowns.
+                let radius = if matches!(shape, Shape::Sakura | Shape::Oak(_)) {
+                    mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                        .and_then(|a| a.as_float3())
+                        .map(|positions| {
+                            let center = Vec3::from(bounds.center).xz();
+                            positions
+                                .iter()
+                                .map(|p| Vec3::from(*p).xz().distance_squared(center))
+                                .fold(0., f32::max)
+                                .sqrt()
+                        })
+                } else {
+                    None
+                };
+                let handle = meshes.add(mesh);
+                if let Some(r) = radius {
+                    self.radii.insert(handle.id(), r);
+                }
+                (handle, bounds)
             });
             let id = if i < slots.len() {
                 slots[i].1 = shape;

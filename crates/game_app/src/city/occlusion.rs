@@ -16,7 +16,7 @@ pub(super) struct Wedge {
 impl Wedge {
     // A vertical rectangle strictly inside a closed box. A cylinder is
     // hidden only when every ray to it must intersect that rectangle.
-    fn new(t: &Record, eye: Vec3) -> Option<Self> {
+    pub(super) fn new(t: &Record, eye: Vec3) -> Option<Self> {
         let center = Vec2::new(t[0], t[2]) - eye.xz();
         let x = Vec2::new(t[3], -t[7]);
         let z = x.perp();
@@ -48,7 +48,7 @@ impl Wedge {
         })
     }
 
-    fn hides(&self, p: Vec2, r: f32, low: f32, high: f32, eye_y: f32) -> bool {
+    pub(super) fn hides(&self, p: Vec2, r: f32, low: f32, high: f32, eye_y: f32) -> bool {
         (if eye_y < 0. {
             self.bottom < -0.5 && low > eye_y
         } else {
@@ -61,6 +61,7 @@ impl Wedge {
 }
 
 pub(super) fn cull(
+    library: Res<scenery::Library>,
     city: Res<VisibleCity>,
     capture: Res<crate::visuals::Capture>,
     mut sampled: Local<bool>,
@@ -92,14 +93,19 @@ pub(super) fn cull(
             if mode == 2 && trees.contains(entity) {
                 return false;
             }
-            let Ok((transform, aabb, _)) = trees.get(entity) else {
+            let Ok((transform, aabb, mesh)) = trees.get(entity) else {
                 return true;
             };
             total += 1;
             let center = transform.transform_point(aabb.center.into());
             // All tree instances have unit scale and yaw only.
             let half = Vec3::from(aabb.half_extents);
-            let r = half.xz().length() + 0.02;
+            let r = library
+                .radii
+                .get(&mesh.0.id())
+                .copied()
+                .unwrap_or_else(|| half.xz().length())
+                + 0.02;
             let delta = center.xz() - eye.xz();
             let blocked = wedges
                 .iter()

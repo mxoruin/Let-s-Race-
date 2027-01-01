@@ -52,6 +52,7 @@ struct CityGpu {
     staging: Vec<Record>,
     visible: Vec<bool>,
     bounds: Vec<Sphere>,
+    occluders: Vec<occlusion::Wedge>,
     ends: [u32; KINDS.len()],
     previous_clip: Option<Mat4>,
 }
@@ -248,6 +249,7 @@ impl CityGpu {
             staging: vec![],
             visible: vec![],
             bounds: vec![],
+            occluders: vec![],
             ends: [0; KINDS.len()],
             previous_clip: None,
         }
@@ -311,6 +313,18 @@ fn prepare_gpu(
         Frustum::from_clip_from_world(&matrix)
     });
     let frustum = Frustum::from_clip_from_world(&clip);
+    // Both eyes have identical horizontal positions. Only use solid
+    // foundations that span both eyes and keep the towers themselves.
+    let eye = view.world_from_view.translation();
+    gpu.occluders.clear();
+    gpu.occluders
+        .extend(batch.0[Tower as usize].iter().filter_map(|t| {
+            let delta = Vec3::from_slice(t).xz() - eye.xz();
+            if delta.length_squared() > 145. * 145. || t[1] - t[5] * 0.5 >= -0.52 {
+                return None;
+            }
+            occlusion::Wedge::new(t, eye)
+        }));
     if new_area {
         gpu.bounds.clear();
         for (kind, items) in KINDS.iter().zip(&batch.0) {
@@ -337,10 +351,24 @@ fn prepare_gpu(
         let next = start + items.len();
         let mut changed = new_area;
         for i in start..next {
-            let visible = frustum.intersects_sphere(&gpu.bounds[i], false)
+            let mut visible = frustum.intersects_sphere(&gpu.bounds[i], false)
                 || reflected
                     .as_ref()
                     .is_some_and(|f| f.intersects_sphere(&gpu.bounds[i], false));
+            // Lamp origins are at their feet and wires are sloped.
+            if visible && !matches!(KINDS[k], Tower | Lamp | Wire) {
+                let part = &items[i - start];
+                let low = part[1] - part[5] * 0.5 - 0.02;
+                if low >= 0. && (part[15] == 0. || KINDS[k] == Wall) {
+                    let high = part[1] + part[5] * 0.5 + 0.02;
+                    let delta = Vec3::from_slice(part).xz() - eye.xz();
+                    let radius = Vec2::new(part[4], part[6]).length() * 0.6 + 0.02;
+                    visible = !gpu
+                        .occluders
+                        .iter()
+                        .any(|w| w.hides(delta, radius, low, high, eye.y));
+                }
+            }
             changed |= visible != gpu.visible[i];
             gpu.visible[i] = visible;
         }

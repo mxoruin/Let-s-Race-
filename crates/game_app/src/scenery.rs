@@ -1,6 +1,7 @@
 //! Shared vehicle, garage and streamed outdoor meshes.
 use super::*;
 mod instances;
+pub(crate) use instances::Library;
 pub mod sakura;
 use crate::weather::{Layer, Surface};
 use instances::{Props, Shape};
@@ -110,7 +111,7 @@ pub use cache::{prefetch, Ahead};
 
 pub fn refresh(
     chunks: Query<(Entity, &Chunk, &Mounted)>,
-    mut library: Local<instances::Library>,
+    mut library: ResMut<Library>,
     mut backdrop: Single<&mut Transform, With<Track>>,
     mut commands: Commands,
     options: Res<settings::Options>,
