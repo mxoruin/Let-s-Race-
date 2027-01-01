@@ -6,7 +6,8 @@ pub struct Data {
     pub gear: i32,
     pub lap: i32,
     pub progress: i32,
-    pub fps: i32,
+    frame_us: i32,
+    download_kb: i32,
 }
 pub fn collect(
     s: Res<Session>,
@@ -16,7 +17,11 @@ pub fn collect(
 ) {
     if s.phase != Phase::Driving {
         *samples = (0., 0);
+        d.frame_us = 0;
         return;
+    }
+    if d.download_kb == 0 {
+        d.download_kb = settings::activity_int("downloadKB");
     }
     d.speed = (s.car.speed.abs() * 3.6).round() as i32;
     d.gear = s.car.gear as i32;
@@ -26,7 +31,7 @@ pub fn collect(
     samples.0 += time.delta_secs();
     samples.1 += 1;
     if samples.0 >= 0.5 {
-        d.fps = (samples.1 as f32 / samples.0).round() as i32;
+        d.frame_us = (samples.0 * 1_000_000. / samples.1 as f32).round() as i32;
         *samples = (0., 0);
     }
 }
@@ -66,7 +71,7 @@ pub fn readouts(
             Speed => d.speed,
             Lap => d.lap * 10 + s.laps as i32,
             Position => d.progress,
-            Fps => d.fps,
+            Fps => d.frame_us,
             Gear => d.gear,
             _ => continue,
         };
@@ -84,7 +89,19 @@ pub fn readouts(
             Speed => write!(label.0, "{:03} KM/H", value),
             Lap => write!(label.0, "LAP  {} / {}", d.lap, s.laps),
             Position => write!(label.0, "RUN  {}%", d.progress),
-            Fps => write!(label.0, "{} FPS", value),
+            Fps => {
+                if value > 0 {
+                    let _ = writeln!(
+                        label.0,
+                        "{:.1} FPS   {:.1} ms",
+                        1_000_000. / value as f32,
+                        value as f32 / 1000.
+                    );
+                } else {
+                    label.0.push_str("-- FPS   -- ms\n");
+                }
+                write!(label.0, "DL  {:.2} MB", d.download_kb as f64 / 1000.)
+            }
             Gear => label
                 .0
                 .write_str(["R", "N", "1", "2", "3", "4", "5", "6", "7"][(value + 1) as usize]),

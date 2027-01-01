@@ -60,6 +60,7 @@ public class AssetStoreTest {
             Files.writeString(dir.resolve("test."+server.hash+".part"),"ab");
             AssetStore store=new AssetStore(dir.toFile(),"test",(s,b,t)->{},server);
             String installed=store.sync();
+            assert store.verifiedBytes()==4;
             assert installed.contains(server.hash);
             assert store.sync().equals(installed)&&server.downloads==1;
             server.hash=digest("efgh");
@@ -67,11 +68,13 @@ public class AssetStoreTest {
             try{store.sync();throw new AssertionError();}
             catch(AssetStore.Failure expected){assert server.downloads==3;}
             assert store.local().equals(installed);
+            assert store.verifiedBytes()==4;
             server.status=401;
             int requests=server.requests;
             try{store.sync();throw new AssertionError();}
             catch(AssetStore.Failure expected){assert server.requests==requests+1;}
             for(File f:dir.toFile().listFiles())Files.delete(f.toPath());
+            assert store.local().equals("{}") && store.verifiedBytes()==0;
             Files.delete(dir);
         }
         System.out.println("Asset recovery tests passed");

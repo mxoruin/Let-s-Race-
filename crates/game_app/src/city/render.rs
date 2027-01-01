@@ -1,4 +1,17 @@
 use super::*;
+// The first kind supplies the shared mesh. Keep separate district lists
+// for visibility and preserve front-to-back order within each draw.
+const TEMPLATES: [&[Kind]; 9] = [
+    &[Tower, Wire, Roof],
+    &[Wall, Stripe, Window],
+    &[Frame],
+    &[Ledge],
+    &[Balcony],
+    &[Pipe],
+    &[Door],
+    &[Sign],
+    &[Lamp],
+];
 use bevy::{
     asset::{load_internal_asset, weak_handle},
     core_pipeline::core_3d::{Opaque3d, Opaque3dBatchSetKey, Opaque3dBinKey, CORE_3D_DEPTH_FORMAT},
@@ -52,7 +65,7 @@ struct CityGpu {
     staging: Vec<Record>,
     visible: Vec<bool>,
     occluders: Vec<occlusion::Wedge>,
-    ends: [u32; KINDS.len()],
+    ends: [u32; TEMPLATES.len()],
     previous_clip: Option<Mat4>,
 }
 fn stream_layout(start: u32, count: u32, step_mode: VertexStepMode) -> VertexBufferLayout {
@@ -75,11 +88,11 @@ impl CityGpu {
         maps: &bevy::render::texture::GpuImage,
     ) -> Self {
         let mut mesh = shapes::MeshData::default();
-        let ranges = KINDS
+        let ranges = TEMPLATES
             .into_iter()
-            .map(|k| {
+            .map(|kinds| {
                 let first = mesh.indices.len() as u32;
-                mesh.shape(k);
+                mesh.shape(kinds[0]);
                 first..mesh.indices.len() as u32
             })
             .collect();
@@ -248,7 +261,7 @@ impl CityGpu {
             staging: vec![],
             visible: vec![],
             occluders: vec![],
-            ends: [0; KINDS.len()],
+            ends: [0; TEMPLATES.len()],
             previous_clip: None,
         }
     }
@@ -329,40 +342,48 @@ fn prepare_gpu(
     }
     // Reserve a fixed range per template for this district. Losing one
     // window no longer shifts every subsequent template on the GPU.
-    let mut spans = [const { 0usize..0usize }; KINDS.len()];
+    let mut spans = [const { 0usize..0usize }; TEMPLATES.len()];
     let mut used = 0;
     let mut start = 0;
     gpu.draws.clear();
-    for (k, items) in batch.ids.iter().enumerate() {
-        let next = start + items.len();
+    for (k, kinds) in TEMPLATES.into_iter().enumerate() {
+        let mut next = start;
         let mut changed = new_area;
-        for i in start..next {
-            let id = items[i - start] as usize;
-            let mut visible = frustum.intersects_sphere(&batch.pool.bounds[id], false)
-                || reflected
-                    .as_ref()
-                    .is_some_and(|f| f.intersects_sphere(&batch.pool.bounds[id], false));
-            // Lamp origins are at their feet and wires are sloped.
-            if visible && !matches!(KINDS[k], Tower | Lamp | Wire) {
-                let part = &batch.pool.records[id];
-                let low = part[1] - part[5] * 0.5 - 0.02;
-                if low >= 0. && (part[15] == 0. || KINDS[k] == Wall) {
-                    let high = part[1] + part[5] * 0.5 + 0.02;
-                    let delta = Vec3::from_slice(part).xz() - eye.xz();
-                    let radius = Vec2::new(part[4], part[6]).length() * 0.6 + 0.02;
-                    visible = !gpu
-                        .occluders
-                        .iter()
-                        .any(|w| w.hides(delta, radius, low, high, eye.y));
+        for &kind in kinds.iter().rev() {
+            for &index in &batch.ids[kind as usize] {
+                let i = next;
+                next += 1;
+                let id = index as usize;
+                let mut visible = frustum.intersects_sphere(&batch.pool.bounds[id], false)
+                    || reflected
+                        .as_ref()
+                        .is_some_and(|f| f.intersects_sphere(&batch.pool.bounds[id], false));
+                // Lamp origins are at their feet and wires are sloped.
+                if visible && !matches!(kind, Tower | Lamp | Wire) {
+                    let part = &batch.pool.records[id];
+                    let low = part[1] - part[5] * 0.5 - 0.02;
+                    if low >= 0. && (part[15] == 0. || kind == Wall) {
+                        let high = part[1] + part[5] * 0.5 + 0.02;
+                        let delta = Vec3::from_slice(part).xz() - eye.xz();
+                        let radius = Vec2::new(part[4], part[6]).length() * 0.6 + 0.02;
+                        visible = !gpu
+                            .occluders
+                            .iter()
+                            .any(|w| w.hides(delta, radius, low, high, eye.y));
+                    }
                 }
+                changed |= visible != gpu.visible[i];
+                gpu.visible[i] = visible;
             }
-            changed |= visible != gpu.visible[i];
-            gpu.visible[i] = visible;
         }
         if changed {
             let mut dirty = next..0;
             let mut end = start;
-            for (&id, &show) in items.iter().zip(&gpu.visible[start..next]) {
+            let items = kinds
+                .iter()
+                .rev()
+                .flat_map(|&kind| &batch.ids[kind as usize]);
+            for (&id, &show) in items.zip(&gpu.visible[start..next]) {
                 if show {
                     let item = &batch.pool.records[id as usize];
                     if new_area || end >= gpu.ends[k] as usize || gpu.staging[end] != *item {

@@ -161,6 +161,7 @@ fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                 Tilt => ("TILT", 14.),
                 Gear => ("N", 23.),
                 Speed => ("", 17.),
+                Fps => ("", 12.),
                 _ => ("", 14.),
             };
             entity.with_child((

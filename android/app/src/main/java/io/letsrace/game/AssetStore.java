@@ -19,6 +19,8 @@ final class AssetStore {
     private final Connection network;
     private final Set<String> verified=new HashSet<>();
     private final File catalog;
+    private long verifiedBytes;
+    long verifiedBytes(){return verifiedBytes;}
     static class Failure extends Exception {
         Failure(String reason){super(reason);}
     }
@@ -93,14 +95,20 @@ final class AssetStore {
     }
     // Return only verified local paths. Never forward a manifest URL to a loader.
     String local(){
+        verifiedBytes=0;
+        long bytes=0;
         JSONObject paths=new JSONObject();
         if(!catalog.exists())return "{}";
         try{
             for(Entry e:parse(text(new FileInputStream(catalog)))){
                 File f=new File(dir,e.filename);
-                if(e.car && valid(f,e))paths.put(e.id,f.getAbsolutePath());
+                if(valid(f,e)){
+                    bytes=Math.addExact(bytes,e.size);
+                    if(e.car)paths.put(e.id,f.getAbsolutePath());
+                }
             }
         }catch(Exception invalid){return "{}";}
+        verifiedBytes=bytes;
         return paths.toString();
     }
     private HttpURLConnection request(String url)throws Exception{

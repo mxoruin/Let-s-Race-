@@ -25,6 +25,11 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
     private volatile int surface;
     private int stage;
     private volatile String catalog="";
+    private volatile long assetBytes;
+    public int downloadKB(){
+        long bytes=new java.io.File(getApplicationInfo().sourceDir).length()+assetBytes;
+        return (int)Math.min(Integer.MAX_VALUE,(bytes+500)/1000);
+    }
     private boolean carReady;
     private Thread worker;
     private android.app.AlertDialog prompt;
@@ -50,10 +55,13 @@ public final class RaceActivity extends NativeActivity implements SensorEventLis
                 this::report,url->(java.net.HttpURLConnection)url.openConnection());
             report("Checking offline garage",0,0);
             final String offline=store.local();
+            assetBytes=store.verifiedBytes();
             try{
                 android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
                 if(cm.getActiveNetwork()==null)throw new AssetStore.Failure("No internet connection");
-                publish(store.sync());
+                String updated=store.sync();
+                assetBytes=store.verifiedBytes();
+                publish(updated);
             }catch(InterruptedException stopped){
                 Thread.currentThread().interrupt();
             }catch(Exception failure){
