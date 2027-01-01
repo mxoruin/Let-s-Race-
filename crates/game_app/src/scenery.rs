@@ -562,7 +562,12 @@ pub fn setup(
         MeshMaterial3d(paint),
     ));
     commands.spawn((
-        Camera3d::default(),
+        Camera3d {
+            depth_texture_usages: (bevy::render::render_resource::TextureUsages::RENDER_ATTACHMENT
+                | bevy::render::render_resource::TextureUsages::TEXTURE_BINDING)
+                .into(),
+            ..default()
+        },
         Msaa::Off,
         bevy::pbr::ShadowFilteringMethod::Hardware2x2,
         crate::visuals::output(),

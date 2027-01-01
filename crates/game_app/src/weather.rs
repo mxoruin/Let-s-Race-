@@ -17,7 +17,7 @@ use bevy::render::{
 #[derive(Resource, Clone, ExtractResource)]
 pub struct Beams {
     pub buffer: Buffer,
-    pose: Vec4,
+    pub(crate) pose: Vec4,
     visual: Vec4,
 }
 impl Beams {
@@ -195,6 +195,7 @@ impl Material for Surface {
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         if let Some(fragment) = &mut descriptor.fragment {
+            crate::depth::targets(fragment);
             let layer = match key.bind_group_data {
                 Layer::Backdrop => "BACKDROP",
                 Layer::Vehicle => "CAR_BODY",

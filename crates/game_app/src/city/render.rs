@@ -183,6 +183,7 @@ impl CityGpu {
             }),
             zero_initialize_workgroup_memory: false,
         };
+        crate::depth::targets(descriptor.fragment.as_mut().unwrap());
         let pipeline = cache.queue_render_pipeline(descriptor.clone());
         descriptor.label = Some("tyre trails".into());
         descriptor.vertex.entry_point = "trail_vertex".into();
@@ -196,6 +197,15 @@ impl CityGpu {
         let frag = descriptor.fragment.as_mut().unwrap();
         frag.entry_point = "trail_fragment".into();
         frag.targets[0].as_mut().unwrap().blend = Some(BlendState::ALPHA_BLENDING);
+        frag.targets[1].as_mut().unwrap().blend = Some(BlendState {
+            color: BlendState::ALPHA_BLENDING.color,
+            alpha: BlendComponent {
+                src_factor: BlendFactor::Zero,
+                dst_factor: BlendFactor::One,
+                operation: BlendOperation::Add,
+            },
+        });
+        frag.targets[2].as_mut().unwrap().write_mask = ColorWrites::empty();
         let tyre_pipeline = cache.queue_render_pipeline(descriptor);
         let tyre_buffer = device.create_buffer(&BufferDescriptor {
             label: Some("tyre samples"),

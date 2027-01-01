@@ -59,7 +59,7 @@ pub fn install(app: &mut App) {
 }
 
 #[derive(Resource)]
-struct Direct {
+pub(crate) struct Direct {
     ui: Entity,
     pipeline: CachedRenderPipelineId,
 }
@@ -68,6 +68,9 @@ fn select_path(
     mut pipeline: Local<Option<CachedRenderPipelineId>>,
     cache: Res<PipelineCache>,
     blit: Res<BlitPipeline>,
+    device: Res<bevy::render::renderer::RenderDevice>,
+    debug: Res<crate::depth::DebugAo>,
+    ids: Option<Res<crate::depth::Ids>>,
     mut views: Query<(Entity, &UiViewTarget, &mut ExtractedView)>,
     mut cameras: Query<(&ViewTarget, &mut ExtractedCamera, &mut Tonemapping)>,
 ) {
@@ -80,7 +83,11 @@ fn select_path(
     };
     // Native UI pipelines support RGBA8 sRGB or half float. Keep the
     // stock path on other surfaces and while the shader is compiling.
-    if BENCH_STOCK.load(Ordering::Relaxed)
+    if debug.0
+        || ids.is_none_or(|ids| {
+            cache.get_render_pipeline(ids.0).is_none() || cache.get_render_pipeline(ids.1).is_none()
+        })
+        || BENCH_STOCK.load(Ordering::Relaxed)
         || !view.hdr
         || camera.viewport.is_some()
         || target.out_texture_format() != FORMAT
@@ -97,7 +104,10 @@ fn select_path(
     let id = *pipeline.get_or_insert_with(|| {
         cache.queue_render_pipeline(RenderPipelineDescriptor {
             label: Some("ACES and HUD".into()),
-            layout: vec![blit.texture_bind_group.clone()],
+            layout: vec![
+                crate::depth::merge_layout(&device),
+                blit.texture_bind_group.clone(),
+            ],
             vertex: fullscreen_shader_vertex_state(),
             fragment: Some(FragmentState {
                 shader: SHADER,
@@ -220,7 +230,8 @@ impl GraphNode for Composite {
             occlusion_query_set: None,
         });
         pass.set_render_pipeline(pipeline);
-        pass.set_bind_group(0, &bind.as_ref().unwrap().1, &[]);
+        pass.set_bind_group(0, &world.resource::<crate::depth::Buffers>().apply, &[]);
+        pass.set_bind_group(1, &bind.as_ref().unwrap().1, &[]);
         pass.draw(0..3, 0..1);
         if !ACTIVE.swap(true, Ordering::Relaxed) {
             info!("RaceComposite direct ACES and UI");

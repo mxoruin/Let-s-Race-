@@ -36,6 +36,9 @@ impl Material for Tree {
         _: &MeshVertexBufferLayoutRef,
         _: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(f) = &mut d.fragment {
+            crate::depth::targets(f);
+        }
         d.primitive.cull_mode = None;
         Ok(())
     }

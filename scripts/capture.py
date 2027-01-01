@@ -16,7 +16,10 @@ parser.add_argument("--profile", action="store_true", help="Enable RaceProfile p
 parser.add_argument("--fast", action="store_true", help="Request 60 Fast without changing saved preferences")
 parser.add_argument("--compare-resolve", action="store_true", help="Compare stock and direct output on the same frozen scene")
 parser.add_argument("--probe-pause",action="store_true",help="Measure queue drain before presentation on a paused snapshot")
+parser.add_argument("--ao",action="store_true",help="Show ambient visibility only")
 args = parser.parse_args()
+if args.ao and (args.compare_resolve or args.probe_pause):
+    parser.error("Capture the AO debug view separately from benchmarks.")
 if args.probe_pause and args.compare_resolve:
     parser.error("Run pause and resolve tests separately")
 if args.compare_resolve and args.profile:
@@ -54,6 +57,7 @@ wait_for(lambda: adb("shell","getprop","sys.boot_completed")=="1","Android boot 
 if args.apk:
     adb("install","--no-incremental","-r",str(args.apk),timeout=180)
 adb("shell","am","start","-S","-n",package+"/.RaceActivity",
+    "--ez","capture_ao",str(args.ao).lower(),
     "--ez","compare_resolve",str(args.compare_resolve).lower(),
     "--ez","probe_pause",str(args.probe_pause).lower(),
     "--ez","capture_fast",str(args.fast).lower(),

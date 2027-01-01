@@ -5,13 +5,18 @@ use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 #[derive(Resource)]
 pub struct Capture {
     pub frame: Option<u32>,
+    pub ao_only: bool,
     pub(crate) settled: u8,
 }
 pub fn install(app: &mut App) {
     let tick = settings::activity_int("captureTick");
     let frame = (tick > 0).then(|| (tick - 1).min(36000) as u32);
-    app.insert_resource(Capture { frame, settled: 0 })
-        .add_systems(PreUpdate, snapshot.after(settings::sync).before(ui::input));
+    app.insert_resource(Capture {
+        frame,
+        ao_only: settings::activity_int("captureAo") == 1,
+        settled: 0,
+    })
+    .add_systems(PreUpdate, snapshot.after(settings::sync).before(ui::input));
 }
 
 pub fn output() -> impl Bundle {

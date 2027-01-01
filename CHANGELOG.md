@@ -1,3 +1,9 @@
+## 0.1.49 • Ambient contact shading
+
+- Add two-slice GTAO with a depth and normal guided filter. Extend the sampling radius around the vehicle and soften the four tyre contacts.
+- Apply visibility to diffuse sky lighting only. Fuse ambient subtraction with ACES on compatible Android surfaces. Phone frame times remain unverified.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.48 • City visibility and streaming
 
 - Cache city bounds and fallen petals, update changed instance ranges and skip trees fully hidden by solid buildings in the camera view.

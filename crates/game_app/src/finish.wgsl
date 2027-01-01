@@ -24,3 +24,14 @@ fn relief(n:vec3<f32>,t:vec3<f32>,xy:vec2<f32>)->vec3<f32>{
     let p=xy*2.-1.;
     return normalize(n*sqrt(max(0.01,1.-dot(p,p)))+t*p.x+cross(n,t)*p.y);
 }
+
+struct Lighting {
+    @location(0) hdr:vec4<f32>,
+    @location(1) skyPart:vec4<f32>,
+    @location(2) octNormal:vec2<f32>,
+}
+fn lighting(hdr:vec4<f32>,ambient:vec3<f32>,contact:f32,normal:vec3<f32>)->Lighting{
+    let n=normal/max(dot(abs(normal),vec3<f32>(1.)),0.00001);
+    let folded=(1.-abs(n.yx))*select(vec2<f32>(-1.),vec2<f32>(1.),n.xy>=vec2<f32>(0.));
+    return Lighting(hdr,vec4<f32>(ambient,contact),0.5+0.5*select(n.xy,folded,n.z<0.));
+}

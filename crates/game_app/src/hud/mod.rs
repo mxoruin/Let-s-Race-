@@ -207,6 +207,7 @@ fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     }
 }
 fn layout(
+    capture: Res<crate::visuals::Capture>,
     screen: Res<Screen>,
     o: Res<settings::Options>,
     s: Res<Session>,
@@ -223,7 +224,7 @@ fn layout(
         node.top = Val::Px(y);
         node.width = Val::Px(w);
         node.height = Val::Px(h);
-        node.display = if s.phase == Phase::Driving && enabled(*p, &o) {
+        node.display = if !capture.ao_only && s.phase == Phase::Driving && enabled(*p, &o) {
             Display::Flex
         } else {
             Display::None

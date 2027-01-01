@@ -1,4 +1,4 @@
-#import race::finish::{specular,tangent,relief}
+#import race::finish::{specular,tangent,relief,Lighting,lighting}
 @group(2) @binding(18) var maps:texture_2d_array<f32>;
 @group(2) @binding(19) var filtering:sampler;
 #import bevy_pbr::forward_io::VertexOutput
@@ -84,6 +84,9 @@ fn headlights(pos:vec3<f32>)->vec3<f32>{
     return vec3<f32>(1.75,2.,2.25)*beam*(1.-smoothstep(24.,43.,distance_ahead))/(1.+distance_ahead*distance_ahead*0.004);
 }
 
+var<private> indirect:vec3<f32>;
+var<private> contact:f32;
+var<private> geometry:vec3<f32>;
 #ifdef CAR_BODY
 #ifdef VERTEX_UVS_A
 fn ember(in:VertexOutput,dir:vec3<f32>,footprint:f32,dx:vec2<f32>,dy:vec2<f32>)->vec3<f32>{
@@ -129,8 +132,11 @@ fn ember(in:VertexOutput,dir:vec3<f32>,footprint:f32,dx:vec2<f32>,dy:vec2<f32>)-
     pigment=mix(pigment,vec3<f32>(0.47,0.46,0.43),wear);
     pigment=mix(pigment,vec3<f32>(0.115,0.078,0.056),mud);
     let f0=mix(vec3<f32>(0.04),pigment,metallic);
-    let base=pigment*(0.66+ibl(n,3.)*0.85)*(0.94-0.35*metallic)+broad*f0*(1.-baseRoughness)*(0.48+0.45*flake);
+    let diffuseSky=pigment*(0.66+ibl(n,3.)*0.85)*(0.94-0.35*metallic);
+    let base=diffuseSky+broad*f0*(1.-baseRoughness)*(0.48+0.45*flake);
+    geometry=smoothN;
     let weight=clearcoat*fresnel*(1.-clearcoatRoughness*0.5);
+    indirect=diffuseSky*(1.-weight)*surface.a*(1.-gap*0.85);
     let gloss=sharp*weight;
     return (base*(1.-weight)*surface.a+gloss/(1.+gloss*0.72)*(1.-mud))*(1.-gap*0.85);
 }
@@ -148,6 +154,7 @@ fn shade(in:VertexOutput) -> vec4<f32> {
     let face=normalize(cross(dpdx(pos),dpdy(pos)));
 #endif
     let normal=select(-face,face,dot(face,dir)<0.);
+    geometry=normal;
     let sun=solar.xyz;
 #ifdef TRACK_STRIPS
     let axis=select(vec3<f32>(-normal.y,0.,0.),vec3<f32>(normal.z,0.,-normal.x),vertical);
@@ -201,22 +208,25 @@ fn shade(in:VertexOutput) -> vec4<f32> {
     let dirt=(1.-smoothstep(0.05,0.52,(in.uv.x-in.uv_b.x)/0.73))*0.22;
     let tint=select(in.color.rgb*tile.rgb*1.45,in.color.rgb*0.65+tile.rgb*0.35,glass);
     let trim=mix(min(tint,vec3<f32>(0.8)),vec3<f32>(0.09,0.061,0.042),dirt);
-    return vec4<f32>(trim*(0.56+0.8*ibl(trimN,3.))*detail.a+reflection*(0.05+0.38*rim)*(1.-detail.z),1.);
+    indirect=trim*(0.56+0.8*ibl(trimN,3.))*detail.a;
+    return vec4<f32>(indirect+reflection*(0.05+0.38*rim)*(1.-detail.z),1.);
 #else
     if outdoors<0.5 {
-        var light=vec3<f32>(0.84)+ibl(normal,3.)*0.42;
+        var fill=vec3<f32>(0.84)+ibl(normal,3.)*0.42;
+        var light=fill;
 #ifdef BACKDROP
         // Soft key over the turntable, amber and blue pools on the side walls.
         let floor_pos=pos.xz;
         let warm=pos-vec3<f32>(4.,2.,-3.);
         let cool=pos-vec3<f32>(-4.,2.,2.);
         let pool=exp(-0.13*dot(floor_pos,floor_pos));
-        light=light*(0.32+0.95*pool)
+        fill*=0.32+0.95*pool;
+        light=fill
             +vec3<f32>(1.65,0.82,0.34)*exp(-0.069*dot(warm,warm))
             +vec3<f32>(0.22,0.61,1.58)*exp(-0.067*dot(cool,cool))+headlights(pos);
         if pos.y<0.02 {
             let footprint=abs(floor_pos)/vec2<f32>(1.13,2.38);
-            light*=0.16+0.84*smoothstep(0.65,1.25,max(footprint.x,footprint.y));
+            contact=0.84*(1.-smoothstep(0.65,1.25,max(footprint.x,footprint.y)));
         }
 #endif
         let slab=pos.y<0.002 || all(abs(in.color.rgb-vec3<f32>(0.25,0.21,0.16))<vec3<f32>(0.035));
@@ -229,6 +239,7 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         let n=relief(normal,axis,detail.xy);
         let paint=min(in.color.rgb*base.rgb*select(1.45,3.4,slab),vec3<f32>(0.8));
         let gloss=environment(reflect(dir,n),detail.z)*(1.-detail.z)*0.065;
+        indirect=paint*fill*detail.a*(0.91+0.14*stain);
         return vec4<f32>(paint*light*detail.a*(0.91+0.14*stain)+gloss,1.);
     }
     let d=distance(dir,sun);
@@ -243,6 +254,7 @@ fn shade(in:VertexOutput) -> vec4<f32> {
     {
         var shading_normal=normal;
         var asphalt=false;
+        var highlights=vec3<f32>(0.);
         var head=vec3<f32>(0.);
 #ifndef CAR_BODY
         head=headlights(pos);
@@ -313,10 +325,10 @@ fn shade(in:VertexOutput) -> vec4<f32> {
                 let reflected=reflect(dir,normalize(mix(shading_normal,normal,0.74)));
                 let glint=distance(reflected,sun);
                 let sheen=ibl(reflected,1.)*0.31+sunlight.rgb*exp(-9.*glint)+head*0.12;
-                color+=wet*sheen*(0.38+0.27*h)*(1.-abs(dir.y));
+                highlights+=wet*sheen*(0.38+0.27*h)*(1.-abs(dir.y));
             }
         }
-        color+=select(1.,0.08,foliage)*specular(shading_normal,-dir,sun,rough,vec3<f32>(0.04))*sunlight.rgb*0.24;
+        highlights+=select(1.,0.08,foliage)*specular(shading_normal,-dir,sun,rough,vec3<f32>(0.04))*sunlight.rgb*0.24;
 #endif
 #endif
         var bias_normal=vec3<f32>(0.,1.,0.);
@@ -347,8 +359,10 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         let direct=ndotl*sunlight.rgb*visibility;
 #ifdef COURSE_SURFACE
         // Lift indirect light on terrain only, preserving the dusk sky and vehicle paint.
-        color*=vec3<f32>(0.48,0.51,0.56)+ambient*1.65+direct*1.25+head;
+        indirect=color*(vec3<f32>(0.48,0.51,0.56)+ambient*1.65);
+        color=(color+highlights)*(vec3<f32>(0.48,0.51,0.56)+ambient*1.65+direct*1.25+head);
 #else
+        indirect=color*(vec3<f32>(0.13)+ambient*1.05);
         color*=vec3<f32>(0.13)+ambient*1.05+direct*1.25+head;
 #endif
         color+=head*0.038;
@@ -359,21 +373,26 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         if dot(local,local)<10. && pos.y<0.03 {
             let f=scene.lamps.zw;
             let q=abs(vec2<f32>(dot(local,vec2<f32>(-f.y,f.x)),dot(local,f)));
-            let body=1.-smoothstep(0.74,1.22,max(q.x/1.1,q.y/2.34));
+            let edge=max(q-vec2<f32>(0.50,1.44),vec2<f32>(0.));
+            let body=1.-smoothstep(0.17,0.94,length(edge*vec2<f32>(1.04,0.85)));
             let tyre=1.-smoothstep(0.11,0.4,length(q-vec2<f32>(0.87,1.37)));
-            color*=1.-max(0.78*body,0.96*tyre);
+            contact=max(0.68*body,0.91*tyre);
         }
 #endif
 #endif
         let fog=1.-exp(-0.008*max(0.,length(ray)-9.));
+        indirect*=1.-fog;
         color=mix(color,haze,fog);
     }
-    return vec4<f32>(mix(color,vec3<f32>(0.82,0.84,0.91),0.16*drizzle(in.position.xy)),1.);
+    let rain=0.16*drizzle(in.position.xy);
+    indirect*=1.-rain;
+    return vec4<f32>(mix(color,vec3<f32>(0.82,0.84,0.91),rain),1.);
 #endif
 }
 
 // Linear scene colour. The camera applies ACES once after the complete scene.
 @fragment
-fn fragment(in:VertexOutput)->@location(0) vec4<f32>{
-    return shade(in);
+fn fragment(in:VertexOutput)->Lighting{
+    let hdr=shade(in);
+    return lighting(hdr,indirect,contact,geometry);
 }

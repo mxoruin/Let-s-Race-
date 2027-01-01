@@ -1,4 +1,4 @@
-#import race::finish::{specular,tangent,relief}
+#import race::finish::{specular,tangent,relief,lighting,Lighting}
 @group(0) @binding(1) var maps:texture_2d_array<f32>;
 @group(0) @binding(2) var filtering:sampler;
 struct CityView {
@@ -37,7 +37,7 @@ struct Output {
     return out;
 }
 
-@fragment fn fragment(in:Output)->@location(0) vec4<f32>{
+@fragment fn fragment(in:Output)->Lighting{
     let k=i32(in.finish.x);
     let t=in.axis;
     let metres=in.coords.xy;
@@ -95,7 +95,8 @@ struct Output {
     let gloss=specular(n,v,l,rough,f0)*sun+reflection*fresnel*(1.-rough*0.8)*detail.w;
     let emission=in.color.rgb*in.color.w+vec3<f32>(1.6,1.22,0.74)*in.normal.w;
     let haze=1.-exp(-0.0055*max(length(in.ray)-18.,0.));
-    return vec4<f32>(mix(diffuse+gloss+emission,vec3<f32>(0.39,0.33,0.31),haze),1.);
+    let ambient=albedo*(1.-metal)*(1.-fresnel)*sky*detail.w*(1.-haze);
+    return lighting(vec4<f32>(mix(diffuse+gloss+emission,vec3<f32>(0.39,0.33,0.31),haze),1.),ambient,0.,in.normal.xyz);
 }
 
 struct Trail {
@@ -135,7 +136,7 @@ struct Trail {
     out.petal=select(0u,1u,petal);
     return out;
 }
-@fragment fn trail_fragment(in:Trail)->@location(0) vec4<f32>{
+fn trail_color(in:Trail)->vec4<f32>{
     if in.petal==1u {
         let p=in.uv;
         let d=dot(p,p)+0.29*p.x*p.y*p.y+max(0.,p.x-0.65-abs(p.y))*1.6;
@@ -149,4 +150,8 @@ struct Trail {
     let dust=textureSampleLevel(maps,filtering,in.uv*0.28+in.params.w,2,1.).a;
     let falloff=1.-smoothstep(0.,1.,dot(in.uv,in.uv));
     return vec4<f32>(0.57,0.59,0.64,falloff*in.params.z*dust);
+}
+@fragment fn trail_fragment(in:Trail)->Lighting{
+    let c=trail_color(in);
+    return lighting(c,vec3<f32>(0.),c.a,vec3<f32>(0.,1.,0.));
 }

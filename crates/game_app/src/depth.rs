@@ -1,23 +1,238 @@
-//! The single race camera has no post effect that samples scene depth.
-//! Keep the shadow map intact and discard only the final scene depth.
+//! Single HDR camera. Keep the sky contribution separate through the opaque pass.
 use bevy::{
-    core_pipeline::core_3d::{
-        graph::{Core3d, Node3d},
-        AlphaMask3d, MainOpaquePass3dNode, Opaque3d, Transmissive3d, Transparent3d,
+    asset::{load_internal_asset, weak_handle},
+    core_pipeline::{
+        core_3d::{
+            graph::{Core3d, Node3d},
+            AlphaMask3d, MainOpaquePass3dNode, Opaque3d,
+        },
+        fullscreen_vertex_shader::fullscreen_shader_vertex_state,
     },
     ecs::query::QueryItem,
     prelude::*,
     render::{
-        diagnostic::RecordDiagnostics,
         render_graph::{NodeRunError, RenderGraph, RenderGraphContext, ViewNode, ViewNodeRunner},
-        render_phase::{TrackedRenderPass, ViewBinnedRenderPhases, ViewSortedRenderPhases},
-        render_resource::{CommandEncoderDescriptor, RenderPassDescriptor, StoreOp, TextureUsages},
-        renderer::RenderContext,
-        RenderApp,
+        render_phase::ViewBinnedRenderPhases,
+        render_resource::{binding_types::*, *},
+        renderer::{RenderContext, RenderDevice, RenderQueue},
+        view::{ExtractedView, ViewDepthTexture, ViewTarget},
+        Render, RenderApp, RenderSet,
     },
 };
+const AO: Handle<Shader> = weak_handle!("97180408-c2b7-484d-ba40-ee834855a950");
+const SKY: TextureFormat = TextureFormat::Rgba8Unorm;
+const NORMAL: TextureFormat = TextureFormat::Rg8Unorm;
+pub fn targets(f: &mut FragmentState) {
+    // Material specialization also runs for depth-only shadow pipelines.
+    if !matches!(f.targets.as_slice(), [Some(t)] if t.format == ViewTarget::TEXTURE_FORMAT_HDR) {
+        return;
+    }
+    f.targets.extend([Some(SKY.into()), Some(NORMAL.into())]);
+}
+#[derive(Resource)]
+struct Passes {
+    layout: BindGroupLayout,
+    merge: BindGroupLayout,
+    params: Buffer,
+}
+#[derive(Resource)]
+pub(crate) struct Buffers {
+    id: TextureViewId,
+    sky: TextureView,
+    normal: TextureView,
+    raw: TextureView,
+    read: BindGroup,
+    pub(crate) apply: BindGroup,
+}
+#[derive(Resource)]
+pub(crate) struct DebugAo(pub(crate) bool);
+pub(crate) fn merge_layout(device: &RenderDevice) -> BindGroupLayout {
+    let tex = || texture_2d(TextureSampleType::Float { filterable: false });
+    device.create_bind_group_layout(
+        "ambient resolve",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::FRAGMENT,
+            (
+                texture_depth_2d(),
+                tex(),
+                uniform_buffer_sized(false, None),
+                tex(),
+                tex(),
+            ),
+        ),
+    )
+}
 
+fn prepare(
+    mut commands: Commands,
+    device: Res<RenderDevice>,
+    queue: Res<RenderQueue>,
+    lamps: Option<Res<crate::weather::Beams>>,
+    cache: Res<PipelineCache>,
+    debug: Res<DebugAo>,
+    mut pipes: Local<Option<Passes>>,
+    buffers: Option<Res<Buffers>>,
+    views: Query<(&ViewDepthTexture, &ExtractedView)>,
+) {
+    let Some((depth, view)) = views.iter().find(|(_, v)| v.hdr) else {
+        return;
+    };
+    let p = pipes.get_or_insert_with(|| {
+        let tex = || texture_2d(TextureSampleType::Float { filterable: false });
+        let layout = device.create_bind_group_layout(
+            "horizons",
+            &BindGroupLayoutEntries::sequential(
+                ShaderStages::FRAGMENT,
+                (texture_depth_2d(), tex(), uniform_buffer_sized(false, None)),
+            ),
+        );
+        let merge = merge_layout(&device);
+        let pipeline = |name: &'static str, bind: &BindGroupLayout, blend| {
+            cache.queue_render_pipeline(RenderPipelineDescriptor {
+                label: Some(name.into()),
+                layout: vec![bind.clone()],
+                vertex: fullscreen_shader_vertex_state(),
+                fragment: Some(FragmentState {
+                    shader: AO,
+                    shader_defs: vec![],
+                    entry_point: name.into(),
+                    targets: vec![Some(ColorTargetState {
+                        format: ViewTarget::TEXTURE_FORMAT_HDR,
+                        blend,
+                        write_mask: ColorWrites::ALL,
+                    })],
+                }),
+                primitive: default(),
+                depth_stencil: None,
+                multisample: default(),
+                push_constant_ranges: vec![],
+                zero_initialize_workgroup_memory: false,
+            })
+        };
+        let horizon = pipeline("horizon", &layout, None);
+        let filter = pipeline(
+            if debug.0 { "preview" } else { "resolve" },
+            &merge,
+            (!debug.0).then_some(BlendState {
+                color: BlendComponent {
+                    src_factor: BlendFactor::One,
+                    dst_factor: BlendFactor::One,
+                    operation: BlendOperation::ReverseSubtract,
+                },
+                alpha: BlendComponent {
+                    src_factor: BlendFactor::Zero,
+                    dst_factor: BlendFactor::One,
+                    operation: BlendOperation::Add,
+                },
+            }),
+        );
+        commands.insert_resource(Ids(horizon, filter));
+        let params = device.create_buffer(&BufferDescriptor {
+            label: Some("AO view"),
+            size: 96,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Passes {
+            layout,
+            merge,
+            params,
+        }
+    });
+    let clip = view.clip_from_view;
+    let mut data = [0f32; 24];
+    data[..16].copy_from_slice(
+        &view
+            .world_from_view
+            .compute_matrix()
+            .inverse()
+            .to_cols_array(),
+    );
+    let pose = lamps.map_or(Vec4::ZERO, |b| b.pose);
+    let center =
+        view.world_from_view.compute_matrix().inverse() * Vec4::new(pose.x, 0., pose.y, 1.);
+    data[20..].copy_from_slice(&center.to_array());
+    data[16..20].copy_from_slice(&[
+        1. / clip.x_axis.x,
+        1. / clip.y_axis.y,
+        clip.w_axis.z,
+        depth.texture.height() as f32 * clip.y_axis.y * 0.5,
+    ]);
+    queue.write_buffer(&p.params, 0, bytemuck::cast_slice(&data));
+    if buffers.is_some_and(|b| b.id == depth.view().id()) {
+        return;
+    }
+    let make = |format, step: u32| {
+        device
+            .create_texture(&TextureDescriptor {
+                label: Some("AO surface"),
+                size: Extent3d {
+                    width: depth.texture.width().div_ceil(step),
+                    height: depth.texture.height().div_ceil(step),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format,
+                usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&default())
+    };
+    let sky = make(SKY, 1);
+    let normal = make(NORMAL, 1);
+    let raw = make(ViewTarget::TEXTURE_FORMAT_HDR, 2);
+    let read = device.create_bind_group(
+        "GTAO",
+        &p.layout,
+        &BindGroupEntries::sequential((depth.view(), &normal, p.params.as_entire_binding())),
+    );
+    let apply = device.create_bind_group(
+        "bilateral",
+        &p.merge,
+        &BindGroupEntries::sequential((
+            depth.view(),
+            &normal,
+            p.params.as_entire_binding(),
+            &raw,
+            &sky,
+        )),
+    );
+    commands.insert_resource(Buffers {
+        id: depth.view().id(),
+        sky,
+        normal,
+        raw,
+        read,
+        apply,
+    });
+}
+#[derive(Resource)]
+pub(crate) struct Ids(
+    pub(crate) CachedRenderPipelineId,
+    pub(crate) CachedRenderPipelineId,
+);
+fn attachment(view: &TextureView, load: bool) -> RenderPassColorAttachment<'_> {
+    RenderPassColorAttachment {
+        view,
+        resolve_target: None,
+        ops: Operations {
+            load: if load {
+                LoadOp::Load
+            } else {
+                LoadOp::Clear(default())
+            },
+            store: StoreOp::Store,
+        },
+    }
+}
 pub fn install(app: &mut App) {
+    let debug = crate::settings::activity_int("captureAo") == 1;
+    load_internal_asset!(app, AO, "gtao.wgsl", Shader::from_wgsl);
+    app.sub_app_mut(RenderApp)
+        .insert_resource(DebugAo(debug))
+        .add_systems(Render, prepare.in_set(RenderSet::PrepareResources));
     let world = app.sub_app_mut(RenderApp).world_mut();
     let runner = ViewNodeRunner::new(RaceOpaque::default(), world);
     let mut graph = world.resource_mut::<RenderGraph>();
@@ -32,7 +247,7 @@ pub fn install(app: &mut App) {
 }
 
 #[derive(Default)]
-struct RaceOpaque(MainOpaquePass3dNode);
+struct RaceOpaque;
 
 impl ViewNode for RaceOpaque {
     type ViewQuery = <MainOpaquePass3dNode as ViewNode>::ViewQuery;
@@ -44,23 +259,15 @@ impl ViewNode for RaceOpaque {
         query: QueryItem<'w, Self::ViewQuery>,
         world: &'w World,
     ) -> Result<(), NodeRunError> {
-        let (camera, view, target, depth, sky, sky_bind, _) = query;
+        let (_, view, target, depth, _, _, _) = query;
         let id = &view.retained_view_entity;
-        let transparent = world
-            .resource::<ViewSortedRenderPhases<Transparent3d>>()
-            .get(id);
-        let transmission = world
-            .resource::<ViewSortedRenderPhases<Transmissive3d>>()
-            .get(id);
-        if camera.viewport.is_some()
-            || sky.is_some()
-            || sky_bind.is_some()
-            || transparent.is_some_and(|p| !p.items.is_empty())
-            || transmission.is_some_and(|p| !p.items.is_empty())
-            || depth.texture.usage() != TextureUsages::RENDER_ATTACHMENT
-        {
-            return self.0.run(graph, ctx, query, world);
-        }
+
+        let Some(b) = world
+            .get_resource::<Buffers>()
+            .filter(|b| b.id == depth.view().id())
+        else {
+            return Ok(());
+        };
         let Some(opaque) = world.resource::<ViewBinnedRenderPhases<Opaque3d>>().get(id) else {
             return Ok(());
         };
@@ -71,35 +278,58 @@ impl ViewNode for RaceOpaque {
             return Ok(());
         };
         let entity = graph.view_entity();
-        let colors = [Some(target.get_color_attachment())];
-        static FIRST: std::sync::Once = std::sync::Once::new();
-        FIRST.call_once(|| info!("RaceOpaque discard scene depth"));
-        let z = depth.get_attachment(StoreOp::Discard);
-        let diagnostics = ctx.diagnostic_recorder();
-        ctx.add_command_buffer_generation_task(move |device| {
-            let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor {
+        {
+            let mut pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
                 label: Some("race opaque"),
+                color_attachments: &[
+                    Some(target.get_color_attachment()),
+                    Some(attachment(&b.sky, false)),
+                    Some(attachment(&b.normal, false)),
+                ],
+                depth_stencil_attachment: Some(depth.get_attachment(StoreOp::Store)),
+                timestamp_writes: None,
+                occlusion_query_set: None,
             });
-            {
-                let raw = encoder.begin_render_pass(&RenderPassDescriptor {
-                    label: Some("race opaque"),
-                    color_attachments: &colors,
-                    depth_stencil_attachment: Some(z),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                let mut pass = TrackedRenderPass::new(&device, raw);
-                let span = diagnostics.pass_span(&mut pass, "main_opaque_pass_3d");
-                if let Err(e) = opaque.render(&mut pass, world, entity) {
-                    error!("Opaque draw failed {e:?}");
-                }
-                if let Err(e) = mask.render(&mut pass, world, entity) {
-                    error!("Mask draw failed {e:?}");
-                }
-                span.end(&mut pass);
+            if let Err(e) = opaque.render(&mut pass, world, entity) {
+                error!("opaque {e:?}");
             }
-            encoder.finish()
-        });
+            if let Err(e) = mask.render(&mut pass, world, entity) {
+                error!("mask {e:?}");
+            }
+        }
+        let ids = world.resource::<Ids>();
+        let cache = world.resource::<PipelineCache>();
+        let (Some(a), Some(f)) = (
+            cache.get_render_pipeline(ids.0),
+            cache.get_render_pipeline(ids.1),
+        ) else {
+            return Ok(());
+        };
+        for (label, out, pipeline, group, load) in [
+            ("GTAO", &b.raw, a, &b.read, false),
+            (
+                "ambient resolve",
+                target.main_texture_view(),
+                f,
+                &b.apply,
+                true,
+            ),
+        ] {
+            // The direct path subtracts ambient loss in the ACES pass.
+            if load && world.contains_resource::<crate::resolve::Direct>() {
+                break;
+            }
+            let mut pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
+                label: Some(label),
+                color_attachments: &[Some(attachment(out, load))],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_render_pipeline(pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.draw(0..3, 0..1);
+        }
         Ok(())
     }
 }
