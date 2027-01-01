@@ -75,7 +75,11 @@ fn select_path(
     mut cameras: Query<(&ViewTarget, &mut ExtractedCamera, &mut Tonemapping)>,
 ) {
     commands.remove_resource::<Direct>();
-    let Ok((entity, link, mut view)) = views.single_mut() else {
+    let Some((entity, link, mut view)) = views.iter_mut().find(|(_, link, _)| {
+        cameras
+            .get(link.0)
+            .is_ok_and(|(_, camera, _)| camera.order == 0)
+    }) else {
         return;
     };
     let Ok((target, mut camera, mut tone)) = cameras.get_mut(link.0) else {
@@ -195,6 +199,13 @@ impl GraphNode for Composite {
         world: &'w World,
     ) -> Result<(), NodeRunError> {
         let ui = graph.view_entity();
+        if world
+            .get::<UiViewTarget>(ui)
+            .and_then(|v| world.get::<ExtractedCamera>(v.0))
+            .is_some_and(|c| c.order < 0)
+        {
+            return Ok(());
+        }
         let Some(direct) = world.get_resource::<Direct>().filter(|d| d.ui == ui) else {
             ACTIVE.store(false, Ordering::Relaxed);
             return self.stock.run(graph, ctx, world);

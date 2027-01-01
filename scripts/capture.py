@@ -1,5 +1,6 @@
 """Freeze a deterministic native race on an installed Android emulator build."""
 import argparse
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -17,7 +18,13 @@ parser.add_argument("--fast", action="store_true", help="Request 60 Fast without
 parser.add_argument("--compare-resolve", action="store_true", help="Compare stock and direct output on the same frozen scene")
 parser.add_argument("--probe-pause",action="store_true",help="Measure queue drain before presentation on a paused snapshot")
 parser.add_argument("--ao",action="store_true",help="Show ambient visibility only")
+parser.add_argument("--audit-layers", action="store_true", help="Measure the full scene and isolate each layer before saving")
+parser.add_argument("--max-mean-ms", type=float, help="Fail after capture if the direct path exceeds this frame budget")
 args = parser.parse_args()
+if args.max_mean_ms is not None and (not args.compare_resolve or not math.isfinite(args.max_mean_ms) or args.max_mean_ms <= 0):
+    parser.error("--max-mean-ms needs --compare-resolve and a finite positive budget")
+if args.audit_layers and (args.compare_resolve or args.probe_pause or args.ao):
+    parser.error("Run the layer audit separately from other probes.")
 if args.ao and (args.compare_resolve or args.probe_pause):
     parser.error("Capture the AO debug view separately from benchmarks.")
 if args.probe_pause and args.compare_resolve:
@@ -58,6 +65,7 @@ if args.apk:
     adb("install","--no-incremental","-r",str(args.apk),timeout=180)
 adb("shell","am","start","-S","-n",package+"/.RaceActivity",
     "--ez","capture_ao",str(args.ao).lower(),
+    "--ez","audit_layers",str(args.audit_layers).lower(),
     "--ez","compare_resolve",str(args.compare_resolve).lower(),
     "--ez","probe_pause",str(args.probe_pause).lower(),
     "--ez","capture_fast",str(args.fast).lower(),
@@ -75,6 +83,13 @@ def ready():
 
 
 print(wait_for(ready,"Capture timed out. Check installed build and asset downloads.",180))
+if args.audit_layers:
+    def costs():
+        time.sleep(2)
+        lines = adb("logcat","-d","--pid="+pid).splitlines()
+        rows = [line.split("LR_COST ")[1] for line in lines if "LR_COST " in line]
+        return rows if len(rows) >= 8 else None
+    print(*wait_for(costs,"Layer audit timed out",360),sep="\n",flush=True)
 if args.probe_pause:
     def probe():
         return next((row for row in adb("logcat","-d","--pid="+pid).splitlines() if "LR_PAUSE_PROBE" in row),None)
@@ -87,7 +102,13 @@ if args.compare_resolve:
         if any("unavailable" in row for row in rows):
             raise SystemExit("Direct output unavailable. Check the surface format and logs.")
         return rows if len(rows) >= 6 else None
-    print(*wait_for(results,"Comparison timed out",360),sep="\n",flush=True)
+    rounds = wait_for(results,"Comparison timed out",360)
+    print(*rounds,sep="\n",flush=True)
+    direct = [dict(pair.split("=") for pair in row.split()) for row in rounds if "stock=false" in row]
+    if sorted(int(row["round"]) for row in direct) != [1, 2, 5]:
+        raise SystemExit("Missing or repeated direct rounds")
+    mean = sum(float(row["mean"]) for row in direct) / 3
+    print(f"Direct mean over 120 frames {mean:.2f} ms", flush=True)
 previous = None
 
 
@@ -110,3 +131,5 @@ png = wait_for(stable_png,"Frame did not settle. Check for system overlays.",30)
 target.parent.mkdir(parents=True,exist_ok=True)
 target.write_bytes(png)
 print(target.resolve())
+if args.max_mean_ms is not None and not 0 < mean <= args.max_mean_ms:
+    raise SystemExit(f"Frame budget exceeded ({args.max_mean_ms:g} ms)")

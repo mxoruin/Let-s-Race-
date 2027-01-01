@@ -26,6 +26,31 @@ fn noise(p:vec2<f32>) -> f32 {
 @group(2) @binding(16) var rain: texture_2d<f32>;
 @group(2) @binding(17) var<uniform> road_ambient:vec4<f32>;
 struct SceneState { lamps:vec4<f32>, visual:vec4<f32> }
+@group(2) @binding(20) var planar:texture_2d<f32>;
+@group(2) @binding(21) var water_sampler:sampler;
+
+// The mirror basis keeps screen X and reverses Y. A ray hitting y=0
+// has identical perspective depth in the two cameras.
+fn water(pixel:vec2<f32>,n:vec3<f32>,dir:vec3<f32>,rough:f32,pool:f32)->vec3<f32>{
+    let uv=(pixel-view.viewport.xy)/view.viewport.zw;
+    let texel=1./vec2<f32>(textureDimensions(planar));
+    let slope=(view.view_from_world*vec4<f32>(n-vec3<f32>(0.,1.,0.),0.)).xy;
+    let point=vec2<f32>(uv.x,1.-uv.y)+slope*texel*mix(6.,0.36,pool);
+    var c=textureSampleLevel(planar,water_sampler,point,0.).rgb;
+    if rough>0.085 {
+        // Elongate the reflection along the projected road toward the viewer.
+        let spread=rough*texel;
+        let a=vec2<f32>(1.65,-4.2)*spread;
+        let b=vec2<f32>(-1.6,-9.6)*spread;
+        c=c*0.32+0.22*(textureSampleLevel(planar,water_sampler,point+a,0.).rgb
+                      +textureSampleLevel(planar,water_sampler,point-a,0.).rgb)
+                +0.12*(textureSampleLevel(planar,water_sampler,point+b,0.).rgb
+                      +textureSampleLevel(planar,water_sampler,point-b,0.).rgb);
+    }
+    let fresnel=0.02+0.98*pow(1.-saturate(-dir.y),5.);
+    let strength=mix(0.055,0.27,pool)*(0.31+0.69*fresnel);
+    return c/(1.+c*0.66)*strength;
+}
 @group(2) @binding(9) var<storage, read> scene:SceneState;
 fn drizzle(pixel:vec2<f32>) -> f32 {
     let p=vec2<f32>(pixel.x+pixel.y*0.16,pixel.y)/view.viewport.w;
@@ -254,6 +279,7 @@ fn shade(in:VertexOutput) -> vec4<f32> {
     {
         var shading_normal=normal;
         var asphalt=false;
+        var reflectedLight=vec3<f32>(0.);
         var highlights=vec3<f32>(0.);
         var head=vec3<f32>(0.);
 #ifndef CAR_BODY
@@ -306,7 +332,6 @@ fn shade(in:VertexOutput) -> vec4<f32> {
             rough+=0.18*rust;
         }
         if asphalt{
-            let p=pos.xz;
 #ifdef TRACK_STRIPS
             // Broken tyre bands follow the bends. Windblown grit collects
             // just inside the kerbs and shares the existing surface grain.
@@ -318,16 +343,24 @@ fn shade(in:VertexOutput) -> vec4<f32> {
             color=mix(color,vec3<f32>(0.157,0.106,0.065)*detail.a,dust*0.78);
             rough+=0.08*dust;
 #endif
-            let wet=smoothstep(0.51,0.69,noise(p*0.39)*0.76+noise(p*2.7)*0.24);
-            color*=1.-wet*0.53;
-            rough=mix(rough,0.19,wet);
-            if wet>0.{
-                let reflected=reflect(dir,normalize(mix(shading_normal,normal,0.74)));
-                let glint=distance(reflected,sun);
-                let sheen=ibl(reflected,1.)*0.31+sunlight.rgb*exp(-9.*glint)+head*0.12;
-                highlights+=wet*sheen*(0.38+0.27*h)*(1.-abs(dir.y));
+        }
+#ifdef TRACK_STRIPS
+        if !vertical && pos.y<0.012 && view.world_position.y>0. {
+            let p=pos.xz;
+            // The pavement's packed height and roughness share the same UV.
+            // Drainage favours the two gutters and local depressions.
+            let gutter=select(0.,smoothstep(3.8,6.1,abs(in.uv.x)),asphalt);
+            let low=0.60*noise(p*0.26)+0.18*noise(p*1.83)+0.22*(1.-h)+0.13*gutter;
+            let damp=smoothstep(0.18,0.44,low);
+            let pool=smoothstep(0.56,0.70,low);
+            rough=mix(mix(0.90,0.4+0.18*(rough-0.8),damp),0.05,pool);
+            if damp>0.001 {
+                reflectedLight=damp*water(in.position.xy,shading_normal,dir,rough,pool);
+                shading_normal=normalize(mix(shading_normal,normal,pool*0.95));
+                color*=1.-0.38*damp-0.23*pool;
             }
         }
+#endif
         highlights+=select(1.,0.08,foliage)*specular(shading_normal,-dir,sun,rough,vec3<f32>(0.04))*sunlight.rgb*0.24;
 #endif
 #endif
@@ -365,7 +398,7 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         indirect=color*(vec3<f32>(0.13)+ambient*1.05);
         color*=vec3<f32>(0.13)+ambient*1.05+direct*1.25+head;
 #endif
-        color+=head*0.038;
+        color+=head*0.038+reflectedLight;
 #ifdef COURSE_SURFACE
 #ifndef VERTEX_TANGENTS
         // Soft tyre and chassis contact, independent of sun cascade resolution.
@@ -384,7 +417,7 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         indirect*=1.-fog;
         color=mix(color,haze,fog);
     }
-    let rain=0.16*drizzle(in.position.xy);
+    let rain=select(0.16*drizzle(in.position.xy),0.,view.world_position.y<0.);
     indirect*=1.-rain;
     return vec4<f32>(mix(color,vec3<f32>(0.82,0.84,0.91),rain),1.);
 #endif

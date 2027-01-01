@@ -43,6 +43,8 @@ struct CityGpu {
     ranges: Vec<Range<u32>>,
     uniform: Buffer,
     bind: BindGroup,
+    reflected: BindGroup,
+    mirror_uniform: Buffer,
     instances: Option<Buffer>,
     draws: Vec<(Range<u32>, Range<u32>)>,
     stats: AtomicBool,
@@ -146,6 +148,21 @@ impl CityGpu {
                 },
             ],
         );
+        let mirror_uniform = device.create_buffer(&BufferDescriptor {
+            label: Some("reflected city"),
+            size: 80,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let reflected = device.create_bind_group(
+            "reflected city",
+            &layout,
+            &BindGroupEntries::sequential((
+                mirror_uniform.as_entire_binding(),
+                &maps.texture_view,
+                &maps.sampler,
+            )),
+        );
         let mut descriptor = RenderPipelineDescriptor {
             label: Some("avenue".into()),
             layout: vec![layout],
@@ -222,6 +239,8 @@ impl CityGpu {
             ranges,
             uniform,
             bind,
+            reflected,
+            mirror_uniform,
             instances: None,
             draws: vec![],
             stats: AtomicBool::new(false),
@@ -237,7 +256,7 @@ impl CityGpu {
 fn prepare_gpu(
     mut commands: Commands,
     city: Option<Res<VisibleCity>>,
-    views: Query<&ExtractedView, With<bevy::render::camera::ExtractedCamera>>,
+    views: Query<(&ExtractedView, &bevy::render::camera::ExtractedCamera)>,
     gpu: Option<ResMut<CityGpu>>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
@@ -259,7 +278,7 @@ fn prepare_gpu(
         }
         return;
     };
-    let Some(view) = views.iter().find(|view| view.hdr) else {
+    let Some((view, _)) = views.iter().find(|(view, c)| view.hdr && c.order == 0) else {
         return;
     };
     let clip = view
@@ -284,6 +303,13 @@ fn prepare_gpu(
     queue.write_buffer(&gpu.uniform, 0, bytemuck::cast_slice(&data));
 
     // Reject only fully offscreen templates. Lamp origins sit at their foot.
+    let reflected = views.iter().find(|(_, c)| c.order < 0).map(|(v, _)| {
+        let matrix = v.clip_from_view * v.world_from_view.compute_matrix().inverse();
+        data[..16].copy_from_slice(&matrix.to_cols_array());
+        data[16..].copy_from_slice(&v.world_from_view.translation().extend(1.).to_array());
+        queue.write_buffer(&gpu.mirror_uniform, 0, bytemuck::cast_slice(&data));
+        Frustum::from_clip_from_world(&matrix)
+    });
     let frustum = Frustum::from_clip_from_world(&clip);
     if new_area {
         gpu.bounds.clear();
@@ -311,7 +337,10 @@ fn prepare_gpu(
         let next = start + items.len();
         let mut changed = new_area;
         for i in start..next {
-            let visible = frustum.intersects_sphere(&gpu.bounds[i], false);
+            let visible = frustum.intersects_sphere(&gpu.bounds[i], false)
+                || reflected
+                    .as_ref()
+                    .is_some_and(|f| f.intersects_sphere(&gpu.bounds[i], false));
             changed |= visible != gpu.visible[i];
             gpu.visible[i] = visible;
         }
@@ -418,7 +447,7 @@ fn queue_city(
 }
 struct DrawCity;
 impl RenderCommand<Opaque3d> for DrawCity {
-    type ViewQuery = ();
+    type ViewQuery = &'static bevy::render::camera::ExtractedCamera;
     type ItemQuery = ();
     type Param = (
         SRes<CityGpu>,
@@ -427,7 +456,7 @@ impl RenderCommand<Opaque3d> for DrawCity {
     );
     fn render<'w>(
         _: &Opaque3d,
-        _: ROQueryItem<'w, Self::ViewQuery>,
+        view: ROQueryItem<'w, Self::ViewQuery>,
         _: Option<ROQueryItem<'w, Self::ItemQuery>>,
         (gpu, cache, fx): SystemParamItem<'w, '_, Self::Param>,
         pass: &mut TrackedRenderPass<'w>,
@@ -437,12 +466,20 @@ impl RenderCommand<Opaque3d> for DrawCity {
         let Some(pipeline) = cache.get_render_pipeline(gpu.pipeline) else {
             return RenderCommandResult::Skip;
         };
-        if gpu.draws.is_empty() {
+        if crate::visuals::AUDIT.load(Ordering::Relaxed) == 4 || gpu.draws.is_empty() {
             return RenderCommandResult::Skip;
         }
         pass.set_render_pipeline(pipeline);
         READY.store(true, Ordering::Release);
-        pass.set_bind_group(0, &gpu.bind, &[]);
+        pass.set_bind_group(
+            0,
+            if view.order < 0 {
+                &gpu.reflected
+            } else {
+                &gpu.bind
+            },
+            &[],
+        );
         pass.set_vertex_buffer(0, gpu.vertices.slice(..));
         pass.set_vertex_buffer(1, gpu.instances.as_ref().unwrap().slice(..));
         pass.set_index_buffer(gpu.indices.slice(..), 0, IndexFormat::Uint32);
@@ -456,7 +493,15 @@ impl RenderCommand<Opaque3d> for DrawCity {
         if let Some(fx) = fx.filter(|fx| fx.count > 0) {
             if let Some(trails) = cache.get_render_pipeline(gpu.tyre_pipeline) {
                 pass.set_render_pipeline(trails);
-                pass.set_bind_group(0, &gpu.bind, &[]);
+                pass.set_bind_group(
+                    0,
+                    if view.order < 0 {
+                        &gpu.reflected
+                    } else {
+                        &gpu.bind
+                    },
+                    &[],
+                );
                 pass.set_vertex_buffer(0, gpu.tyre_buffer.slice(..));
                 pass.draw(0..6, 0..fx.count as u32);
             }

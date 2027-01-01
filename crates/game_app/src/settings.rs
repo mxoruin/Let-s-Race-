@@ -163,7 +163,7 @@ pub fn sync(
     mut focused: Local<bool>,
     mut previous_size: Local<Vec2>,
     mut options: ResMut<Options>,
-    mut camera: Single<&mut Camera, With<Camera3d>>,
+    mut camera: Single<&mut Camera, (With<Camera3d>, Without<crate::scenery::Mirror>)>,
 ) {
     let render = window.focused || nav.dialog_open();
     if camera.is_active != render {

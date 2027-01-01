@@ -9,6 +9,9 @@ pub struct Capture {
     pub(crate) settled: u8,
 }
 pub fn install(app: &mut App) {
+    if settings::activity_int("auditLayers") == 1 {
+        app.add_systems(Last, audit);
+    }
     let tick = settings::activity_int("captureTick");
     let frame = (tick > 0).then(|| (tick - 1).min(36000) as u32);
     app.insert_resource(Capture {
@@ -99,4 +102,47 @@ fn snapshot(
             );
         }
     }
+}
+pub static AUDIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn audit(
+    c: Res<Capture>,
+    time: Res<Time<Real>>,
+    mut frame: Local<usize>,
+    mut samples: Local<Vec<f32>>,
+    mut lights: Query<&mut DirectionalLight>,
+) {
+    use std::sync::atomic::Ordering;
+    if c.settled < 32 {
+        return;
+    }
+    let labels = [
+        "full",
+        "mirror",
+        "trees",
+        "car",
+        "city",
+        "shadows",
+        "fragments",
+        "full",
+    ];
+    let step = *frame / 21;
+    if step >= labels.len() {
+        return;
+    }
+    let tick = *frame % 21;
+    if tick == 0 {
+        AUDIT.store(step, Ordering::Relaxed);
+        for mut l in &mut lights {
+            l.shadows_enabled = step != 5;
+        }
+    }
+    if tick >= 6 {
+        samples.push(time.delta_secs() * 1000.);
+    }
+    if tick == 20 {
+        samples.sort_by(f32::total_cmp);
+        info!("LR_COST omitted={} median={:.2}", labels[step], samples[7]);
+        samples.clear();
+    }
+    *frame += 1;
 }

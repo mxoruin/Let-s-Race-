@@ -38,9 +38,12 @@ struct Passes {
 #[derive(Resource)]
 pub(crate) struct Buffers {
     id: TextureViewId,
+    size: UVec2,
     sky: TextureView,
     normal: TextureView,
     raw: TextureView,
+    reflected_sky: TextureView,
+    reflected_normal: TextureView,
     read: BindGroup,
     pub(crate) apply: BindGroup,
 }
@@ -72,9 +75,13 @@ fn prepare(
     debug: Res<DebugAo>,
     mut pipes: Local<Option<Passes>>,
     buffers: Option<Res<Buffers>>,
-    views: Query<(&ViewDepthTexture, &ExtractedView)>,
+    views: Query<(
+        &ViewDepthTexture,
+        &ExtractedView,
+        &bevy::render::camera::ExtractedCamera,
+    )>,
 ) {
-    let Some((depth, view)) = views.iter().find(|(_, v)| v.hdr) else {
+    let Some((depth, view, _)) = views.iter().find(|(_, v, c)| v.hdr && c.order == 0) else {
         return;
     };
     let p = pipes.get_or_insert_with(|| {
@@ -201,9 +208,15 @@ fn prepare(
     );
     commands.insert_resource(Buffers {
         id: depth.view().id(),
+        size: UVec2::new(
+            depth.texture.width().div_ceil(2),
+            depth.texture.height().div_ceil(2),
+        ),
         sky,
         normal,
         raw,
+        reflected_sky: make(SKY, 2),
+        reflected_normal: make(NORMAL, 2),
         read,
         apply,
     });
@@ -213,6 +226,13 @@ pub(crate) struct Ids(
     pub(crate) CachedRenderPipelineId,
     pub(crate) CachedRenderPipelineId,
 );
+fn auxiliary(view: &TextureView, discard: bool) -> RenderPassColorAttachment<'_> {
+    let mut a = attachment(view, false);
+    if discard {
+        a.ops.store = StoreOp::Discard;
+    }
+    a
+}
 fn attachment(view: &TextureView, load: bool) -> RenderPassColorAttachment<'_> {
     RenderPassColorAttachment {
         view,
@@ -259,13 +279,18 @@ impl ViewNode for RaceOpaque {
         query: QueryItem<'w, Self::ViewQuery>,
         world: &'w World,
     ) -> Result<(), NodeRunError> {
-        let (_, view, target, depth, _, _, _) = query;
+        let (camera, view, target, depth, _, _, _) = query;
+        let mirror = camera.order < 0;
         let id = &view.retained_view_entity;
 
-        let Some(b) = world
-            .get_resource::<Buffers>()
-            .filter(|b| b.id == depth.view().id())
-        else {
+        let Some(b) = world.get_resource::<Buffers>().filter(|b| {
+            if mirror {
+                target.main_texture().width() == b.size.x
+                    && target.main_texture().height() == b.size.y
+            } else {
+                b.id == depth.view().id()
+            }
+        }) else {
             return Ok(());
         };
         let Some(opaque) = world.resource::<ViewBinnedRenderPhases<Opaque3d>>().get(id) else {
@@ -283,19 +308,52 @@ impl ViewNode for RaceOpaque {
                 label: Some("race opaque"),
                 color_attachments: &[
                     Some(target.get_color_attachment()),
-                    Some(attachment(&b.sky, false)),
-                    Some(attachment(&b.normal, false)),
+                    Some(auxiliary(
+                        if mirror { &b.reflected_sky } else { &b.sky },
+                        mirror,
+                    )),
+                    Some(auxiliary(
+                        if mirror {
+                            &b.reflected_normal
+                        } else {
+                            &b.normal
+                        },
+                        mirror,
+                    )),
                 ],
-                depth_stencil_attachment: Some(depth.get_attachment(StoreOp::Store)),
+                depth_stencil_attachment: Some(depth.get_attachment(if mirror {
+                    StoreOp::Discard
+                } else {
+                    StoreOp::Store
+                })),
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
+            if crate::visuals::AUDIT.load(std::sync::atomic::Ordering::Relaxed) == 6 {
+                pass.set_scissor_rect(0, 0, 1, 1);
+            } else if mirror {
+                // Only upward mirror rays intersect the road. Allow for camera
+                // roll at both edges and the full distorted blur footprint.
+                let basis = view.world_from_view.compute_matrix();
+                let lens = view.clip_from_view;
+                let up = basis.y_axis.y;
+                if up > 0.01 {
+                    let roll = (basis.x_axis.y / lens.x_axis.x).abs();
+                    let span = (roll - basis.z_axis.y) * lens.y_axis.y / up;
+                    let rows = ((1. + span) * 0.5 * b.size.y as f32).ceil();
+                    let end = (rows + 18.).clamp(1., b.size.y as f32);
+                    pass.set_scissor_rect(0, 0, b.size.x, end as u32);
+                }
+            }
             if let Err(e) = opaque.render(&mut pass, world, entity) {
                 error!("opaque {e:?}");
             }
             if let Err(e) = mask.render(&mut pass, world, entity) {
                 error!("mask {e:?}");
             }
+        }
+        if mirror {
+            return Ok(());
         }
         let ids = world.resource::<Ids>();
         let cache = world.resource::<PipelineCache>();

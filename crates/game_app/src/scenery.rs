@@ -480,7 +480,60 @@ fn circuit(
     }
     b
 }
+#[derive(Component)]
+pub(crate) struct Mirror(Handle<Image>);
+
+fn mirror_size(w: &Window) -> bevy::render::render_resource::Extent3d {
+    bevy::render::render_resource::Extent3d {
+        width: w.physical_width().div_ceil(2).max(1),
+        height: w.physical_height().div_ceil(2).max(1),
+        depth_or_array_layers: 1,
+    }
+}
+pub(crate) fn reflect_camera(
+    window: Single<&Window>,
+    state: Res<Session>,
+    primary: Single<(&Camera, &Transform, &Projection), (With<Camera3d>, Without<Mirror>)>,
+    mut reflected: Single<(&Mirror, &mut Camera, &mut Transform, &mut Projection)>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<Surface>>,
+) {
+    let (main, t, p) = *primary;
+    let (mirror, cam, pose, lens) = &mut *reflected;
+    let active = crate::visuals::AUDIT.load(std::sync::atomic::Ordering::Relaxed) != 1
+        && main.is_active
+        && state.phase != Phase::Grid
+        && t.translation.y > 0.01;
+    if cam.is_active != active {
+        cam.is_active = active;
+    }
+    if !active {
+        return;
+    }
+    let size = mirror_size(&window);
+    if images
+        .get(&mirror.0)
+        .is_some_and(|im| im.texture_descriptor.size != size)
+    {
+        images.get_mut(&mirror.0).unwrap().texture_descriptor.size = size;
+        // Image replacement invalidates the sampled view held by each material.
+        for (_, surface) in materials.iter_mut() {
+            surface.reflection = mirror.0.clone();
+        }
+    }
+    let flip = Vec3::new(1., -1., 1.);
+    // Keep a right-handed camera basis by flipping vertical screen coordinates.
+    **pose = Transform::from_translation(t.translation * flip)
+        .looking_to(*t.forward() * flip, -*t.up() * flip);
+    if let (Projection::Perspective(a), Projection::Perspective(b)) = (p, &mut **lens) {
+        b.fov = a.fov;
+        b.near = a.near;
+        b.far = a.far;
+    }
+}
+
 pub fn setup(
+    window: Single<&Window>,
     device: Res<bevy::render::renderer::RenderDevice>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -491,7 +544,36 @@ pub fn setup(
     let beams = crate::weather::Beams::new(&device);
     let finishes = images.add(crate::weather::finishes());
     commands.insert_resource(crate::weather::FinishMaps(finishes.clone()));
+    use bevy::render::{
+        camera::RenderTarget,
+        render_resource::{TextureDimension, TextureFormat, TextureUsages},
+    };
+    let mut image = Image::new_uninit(
+        mirror_size(&window),
+        TextureDimension::D2,
+        TextureFormat::Rgba16Float,
+        default(),
+    );
+    image.texture_descriptor.usage =
+        TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT;
+    image.sampler = bevy::image::ImageSampler::linear();
+    let reflection = images.add(image);
+    commands.spawn((
+        Mirror(reflection.clone()),
+        Camera3d::default(),
+        Camera {
+            order: -1,
+            hdr: true,
+            is_active: false,
+            target: RenderTarget::Image(reflection.clone().into()),
+            ..default()
+        },
+        Msaa::Off,
+        bevy::core_pipeline::tonemapping::Tonemapping::None,
+        bevy::pbr::ShadowFilteringMethod::Hardware2x2,
+    ));
     let paint = mats.add(Surface {
+        reflection,
         finishes,
         layer: Layer::Vehicle,
         outdoors: 0.,

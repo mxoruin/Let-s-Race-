@@ -8,6 +8,7 @@ mod performance;
 mod resolve;
 mod scenery;
 mod settings;
+mod sun_cache;
 mod theme;
 mod transitions;
 mod tyre_fx;
@@ -81,7 +82,7 @@ fn main() {
         .add_systems(
             Update,
             (
-                follow,
+                (follow, scenery::reflect_camera).chain(),
                 (fleet::load, scenery::prefetch, scenery::refresh).chain(),
             ),
         )
@@ -91,6 +92,7 @@ fn main() {
     visuals::install(&mut app);
     resolve::install(&mut app);
     depth::install(&mut app);
+    sun_cache::install(&mut app);
     use bevy::render::{Render, RenderApp, RenderSet};
     app.sub_app_mut(RenderApp)
         .add_systems(Render, loading_complete.in_set(RenderSet::Cleanup));
@@ -179,9 +181,16 @@ fn follow(
     options: Res<settings::Options>,
     time: Res<Time>,
     mut blend: Local<Option<(Vec3, Vec3, usize, f32, Vec3, Vec3)>>,
-    mut lens: Single<&mut Projection, With<Camera3d>>,
+    mut lens: Single<&mut Projection, (With<Camera3d>, Without<crate::scenery::Mirror>)>,
     mut vehicle: Single<&mut Transform, With<Vehicle>>,
-    mut cam: Single<&mut Transform, (With<Camera3d>, Without<Vehicle>)>,
+    mut cam: Single<
+        &mut Transform,
+        (
+            With<Camera3d>,
+            Without<Vehicle>,
+            Without<crate::scenery::Mirror>,
+        ),
+    >,
 ) {
     let (x, z, yaw) = course(s.car.meters, s.car.lane);
     let pivot = Vec3::new(x, 0., z);

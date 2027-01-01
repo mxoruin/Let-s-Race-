@@ -4,6 +4,7 @@ use bevy::{
     prelude::*,
     render::{mesh::MeshVertexBufferLayoutRef, render_resource::*},
 };
+const PLANE: Handle<Shader> = weak_handle!("a190952d-c13e-42d7-ab6f-6efef9e30ee2");
 const SHADER: Handle<Shader> = weak_handle!("cdca43e1-17d0-41bd-b289-25b5bb700959");
 
 use bevy::render::{
@@ -90,6 +91,7 @@ impl Plugin for Evening {
     fn build(&self, app: &mut App) {
         const FINISH: Handle<Shader> = weak_handle!("ecd887bc-b60b-42ca-b438-21e8bb84236f");
         load_internal_asset!(app, FINISH, "finish.wgsl", Shader::from_wgsl);
+        load_internal_asset!(app, PLANE, "plane.wgsl", Shader::from_wgsl);
         load_internal_asset!(app, SHADER, "evening.wgsl", Shader::from_wgsl);
         app.add_plugins((
             MaterialPlugin::<Surface>::default(),
@@ -163,6 +165,9 @@ pub struct Surface {
     #[texture(18, dimension = "2d_array")]
     #[sampler(19)]
     pub finishes: Handle<Image>,
+    #[texture(20)]
+    #[sampler(21)]
+    pub reflection: Handle<Image>,
 }
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 pub enum Layer {
@@ -185,6 +190,9 @@ impl Material for Surface {
             AlphaMode::Opaque
         }
     }
+    fn vertex_shader() -> ShaderRef {
+        PLANE.into()
+    }
     fn fragment_shader() -> ShaderRef {
         SHADER.into()
     }
@@ -201,11 +209,13 @@ impl Material for Surface {
                 Layer::Vehicle => "CAR_BODY",
                 Layer::Course => "COURSE_SURFACE",
             };
+            descriptor.vertex.shader_defs.push(layer.into());
             fragment.shader_defs.push(layer.into());
             if key.bind_group_data == Layer::Course
                 && layout.0.contains(Mesh::ATTRIBUTE_UV_0)
                 && !layout.0.contains(Mesh::ATTRIBUTE_TANGENT)
             {
+                descriptor.vertex.shader_defs.push("TRACK_STRIPS".into());
                 fragment.shader_defs.push("TRACK_STRIPS".into());
             }
         }

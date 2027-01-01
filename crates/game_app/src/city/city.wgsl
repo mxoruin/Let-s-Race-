@@ -23,7 +23,11 @@ struct Output {
     let b=select(finish.w,0.,wall);
     let a=sqrt(1.-b*b);
     let rot = mat3x3<f32>(vec3<f32>(c*a,b,-s*a),vec3<f32>(-c*b,a,s*b),vec3<f32>(s,0.,c));
-    let p = origin.xyz + rot * (local.xyz * dims.xyz);
+    var p = origin.xyz + rot * (local.xyz * dims.xyz);
+    // Close the gap under solid tower foundations in the reflected view.
+    if camera.eye.y<0. && p.y<0. {
+        p.y=select(0.,camera.eye.y-0.1,origin.y-dims.y*0.5 < -0.5 && b==0.);
+    }
     let n = normalize(rot * (normal.xyz / dims.xyz));
     var out:Output;
     out.position=camera.clip*vec4<f32>(p,1.);
