@@ -46,6 +46,7 @@ fn snapshot(
     mut session: ResMut<Session>,
     mut options: ResMut<settings::Options>,
     cache: Res<scenery::Ahead>,
+    city: Res<city::Map>,
 ) {
     let Some(frame) = capture.frame else {
         return;
@@ -62,7 +63,8 @@ fn snapshot(
     if capture.settled == 0 || moving {
         if !moving
             && (session.preparing
-                || !cache.starting_grid_ready(options.detail)
+                || !cache.ready(options.detail)
+                || !city.ready()
                 || settings::activity_int("captureReady") != 1)
         {
             return;

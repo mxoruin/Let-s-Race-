@@ -31,7 +31,7 @@ type Record = [f32; 16];
 #[derive(Default)]
 struct Batches([Vec<Record>; KINDS.len()]);
 #[derive(Resource, Default, Clone, ExtractResource)]
-struct VisibleCity(Option<Arc<Batches>>);
+struct VisibleCity(Option<Arc<CityWindow>>);
 pub struct Avenue;
 impl Plugin for Avenue {
     fn build(&self, app: &mut App) {
@@ -358,50 +358,125 @@ impl Batches {
         }
     }
 }
-fn gather(areas: &[District], a: i32) -> Batches {
-    // Keep generation, colour conversion and transforms off the driving thread.
-    // Preserve district order within each draw and allocate exactly once per type.
-    let sources = (-2..=12).flat_map(|offset| {
-        let district = &areas[(a + offset).rem_euclid(AREAS) as usize];
-        let buildings = match offset {
-            ..=4 => &district.close,
-            5..=8 => &district.blocks,
-            _ => &district.skyline,
-        };
-        std::iter::once(buildings).chain((offset <= 6).then_some(&district.street))
-    });
-    Batches(std::array::from_fn(|k| {
-        let mut records = Vec::with_capacity(sources.clone().map(|b| b.0[k].len()).sum());
-        for batch in sources.clone() {
-            records.extend_from_slice(&batch.0[k]);
-        }
-        records
-    }))
+// One copy of each LOD record. Windows only index shared data, including
+// the two districts behind the car and those across the lap seam.
+struct Pool {
+    records: Vec<Record>,
+    bounds: Vec<bevy::render::primitives::Sphere>,
 }
+struct CityWindow {
+    pool: Arc<Pool>,
+    ids: [Vec<u32>; KINDS.len()],
+    capacity: usize,
+}
+impl CityWindow {
+    fn towers(&self) -> impl Iterator<Item = &Record> {
+        self.ids[Tower as usize]
+            .iter()
+            .map(|&id| &self.pool.records[id as usize])
+    }
+}
+fn preload() -> Vec<Arc<CityWindow>> {
+    let mut pool = Pool {
+        records: vec![],
+        bounds: vec![],
+    };
+    let areas: Vec<_> = districts()
+        .into_iter()
+        .map(|d| {
+            [d.close, d.blocks, d.skyline, d.street].map(|b| {
+                let mut ranges = std::array::from_fn::<_, { KINDS.len() }, _>(|_| 0..0);
+                for (k, items) in b.0.into_iter().enumerate() {
+                    let start = pool.records.len() as u32;
+                    for item in items {
+                        pool.bounds.push(bevy::render::primitives::Sphere {
+                            center: Vec3::from_slice(&item).into(),
+                            radius: if KINDS[k] == Lamp {
+                                9.
+                            } else {
+                                Vec3::from_slice(&item[4..]).length() * 0.6 + 0.05
+                            },
+                        });
+                        pool.records.push(item);
+                    }
+                    ranges[k] = start..pool.records.len() as u32;
+                }
+                ranges
+            })
+        })
+        .collect();
+    let pool = Arc::new(pool);
+    let mut capacity = 0;
+    let windows: Vec<_> = (0..AREAS)
+        .map(|a| {
+            let ids: [Vec<u32>; KINDS.len()] = std::array::from_fn(|k| {
+                let mut ids = Vec::new();
+                for offset in -2..=12 {
+                    let district = &areas[(a + offset).rem_euclid(AREAS) as usize];
+                    let lod = match offset {
+                        ..=4 => 0,
+                        5..=8 => 1,
+                        _ => 2,
+                    };
+                    ids.extend(district[lod][k].clone());
+                    if offset <= 6 {
+                        ids.extend(district[3][k].clone());
+                    }
+                }
+                ids.shrink_to_fit();
+                ids
+            });
+            capacity = capacity.max(ids.iter().map(Vec::len).sum::<usize>());
+            ids
+        })
+        .collect();
+    info!(
+        "CityCache ready={} records={} peak_window={capacity}",
+        windows.len(),
+        pool.records.len()
+    );
+    windows
+        .into_iter()
+        .map(|ids| {
+            Arc::new(CityWindow {
+                pool: pool.clone(),
+                ids,
+                capacity,
+            })
+        })
+        .collect()
+}
+type Windows = Vec<Arc<CityWindow>>;
 #[derive(Resource)]
-struct Map {
-    task: Option<Task<Vec<District>>>,
-    data: Option<Vec<District>>,
-    area: Option<i32>,
+pub(crate) struct Map {
+    task: Option<Task<Windows>>,
+    data: Windows,
+    area: Option<usize>,
+}
+impl Map {
+    pub(crate) fn ready(&self) -> bool {
+        self.data.len() == AREAS as usize
+    }
 }
 fn prepare(mut commands: Commands) {
     commands.insert_resource(Map {
-        task: Some(AsyncComputeTaskPool::get().spawn(async { districts() })),
-        data: None,
+        task: Some(AsyncComputeTaskPool::get().spawn(async { preload() })),
+        data: vec![],
         area: None,
     });
 }
 fn stream(s: Res<Session>, mut map: ResMut<Map>, mut visible: ResMut<VisibleCity>) {
     if let Some(task) = map.task.as_mut() {
         if let Some(data) = block_on(poll_once(task)) {
-            map.data = Some(data);
+            map.data = data;
             map.task = None;
         }
     }
-    let area = (s.phase != Phase::Grid).then_some((s.car.meters / STEP).floor() as i32);
-    if map.area == area || map.data.is_none() {
+    let area = (s.phase != Phase::Grid)
+        .then(|| ((s.car.meters / STEP).floor() as i32).rem_euclid(AREAS) as usize);
+    if map.area == area || !map.ready() {
         return;
     }
-    visible.0 = area.map(|a| Arc::new(gather(map.data.as_ref().unwrap(), a)));
+    visible.0 = area.map(|a| map.data[a].clone());
     map.area = area;
 }

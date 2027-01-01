@@ -181,6 +181,10 @@ pub fn refresh(
         *paint = (s.model, s.paint, s.car.dents, s.imported, race);
     }
     let grid = s.phase == Phase::Grid;
+    // Keep the last complete view while a settings change prepares the new map.
+    if !grid && !ahead.ready(options.detail) {
+        return;
+    }
     let wanted = game_core::window(s.car.meters);
     let mut loaded = [false; 7];
     let mut recycle = Vec::new();

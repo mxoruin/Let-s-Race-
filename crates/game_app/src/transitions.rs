@@ -97,6 +97,7 @@ impl Transition {
 fn step(
     capture: Res<visuals::Capture>,
     cache: Res<scenery::Ahead>,
+    city: Res<city::Map>,
     mut t: ResMut<Transition>,
     mut reveal: ResMut<Reveal>,
     mut s: ResMut<Session>,
@@ -142,11 +143,7 @@ fn step(
     }
     t.elapsed += time.delta_secs().min(0.05) * 1000.;
     if !t.incoming && (o.reduced || t.elapsed >= out) {
-        if target == Phase::Driving
-            && t.effect != Effect::Resume
-            && !cache.starting_grid_ready(o.detail)
-            && t.elapsed < out + 2000.
-        {
+        if target == Phase::Driving && (!cache.ready(o.detail) || !city.ready()) {
             t.cover = 1.;
             return;
         }

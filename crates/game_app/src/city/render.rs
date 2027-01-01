@@ -9,7 +9,7 @@ use bevy::{
     },
     render::{
         mesh::VertexBufferLayout,
-        primitives::{Frustum, Sphere},
+        primitives::Frustum,
         render_phase::{
             AddRenderCommand, BinnedRenderPhaseType, DrawFunctions, InputUniformIndex,
             RenderCommand, RenderCommandResult, TrackedRenderPass, ViewBinnedRenderPhases,
@@ -48,10 +48,9 @@ struct CityGpu {
     instances: Option<Buffer>,
     draws: Vec<(Range<u32>, Range<u32>)>,
     stats: AtomicBool,
-    source: Option<Arc<Batches>>,
+    source: Option<Arc<CityWindow>>,
     staging: Vec<Record>,
     visible: Vec<bool>,
-    bounds: Vec<Sphere>,
     occluders: Vec<occlusion::Wedge>,
     ends: [u32; KINDS.len()],
     previous_clip: Option<Mat4>,
@@ -248,7 +247,6 @@ impl CityGpu {
             source: None,
             staging: vec![],
             visible: vec![],
-            bounds: vec![],
             occluders: vec![],
             ends: [0; KINDS.len()],
             previous_clip: None,
@@ -317,28 +315,16 @@ fn prepare_gpu(
     // foundations that span both eyes and keep the towers themselves.
     let eye = view.world_from_view.translation();
     gpu.occluders.clear();
-    gpu.occluders
-        .extend(batch.0[Tower as usize].iter().filter_map(|t| {
-            let delta = Vec3::from_slice(t).xz() - eye.xz();
-            if delta.length_squared() > 145. * 145. || t[1] - t[5] * 0.5 >= -0.52 {
-                return None;
-            }
-            occlusion::Wedge::new(t, eye)
-        }));
-    if new_area {
-        gpu.bounds.clear();
-        for (kind, items) in KINDS.iter().zip(&batch.0) {
-            gpu.bounds.extend(items.iter().map(|item| Sphere {
-                center: Vec3::from_slice(item).into(),
-                radius: if *kind == Lamp {
-                    9.
-                } else {
-                    Vec3::from_slice(&item[4..]).length() * 0.6 + 0.05
-                },
-            }));
+    gpu.occluders.extend(batch.towers().filter_map(|t| {
+        let delta = Vec3::from_slice(t).xz() - eye.xz();
+        if delta.length_squared() > 145. * 145. || t[1] - t[5] * 0.5 >= -0.52 {
+            return None;
         }
-        gpu.visible.resize(gpu.bounds.len(), false);
-        gpu.staging.resize(gpu.bounds.len(), [0.; 16]);
+        occlusion::Wedge::new(t, eye)
+    }));
+    if new_area {
+        gpu.visible.resize(batch.capacity, false);
+        gpu.staging.resize(batch.capacity, [0.; 16]);
         gpu.source = Some(batch.clone());
     }
     // Reserve a fixed range per template for this district. Losing one
@@ -347,17 +333,18 @@ fn prepare_gpu(
     let mut used = 0;
     let mut start = 0;
     gpu.draws.clear();
-    for (k, items) in batch.0.iter().enumerate() {
+    for (k, items) in batch.ids.iter().enumerate() {
         let next = start + items.len();
         let mut changed = new_area;
         for i in start..next {
-            let mut visible = frustum.intersects_sphere(&gpu.bounds[i], false)
+            let id = items[i - start] as usize;
+            let mut visible = frustum.intersects_sphere(&batch.pool.bounds[id], false)
                 || reflected
                     .as_ref()
-                    .is_some_and(|f| f.intersects_sphere(&gpu.bounds[i], false));
+                    .is_some_and(|f| f.intersects_sphere(&batch.pool.bounds[id], false));
             // Lamp origins are at their feet and wires are sloped.
             if visible && !matches!(KINDS[k], Tower | Lamp | Wire) {
-                let part = &items[i - start];
+                let part = &batch.pool.records[id];
                 let low = part[1] - part[5] * 0.5 - 0.02;
                 if low >= 0. && (part[15] == 0. || KINDS[k] == Wall) {
                     let high = part[1] + part[5] * 0.5 + 0.02;
@@ -375,8 +362,9 @@ fn prepare_gpu(
         if changed {
             let mut dirty = next..0;
             let mut end = start;
-            for (item, &show) in items.iter().zip(&gpu.visible[start..next]) {
+            for (&id, &show) in items.iter().zip(&gpu.visible[start..next]) {
                 if show {
+                    let item = &batch.pool.records[id as usize];
                     if new_area || end >= gpu.ends[k] as usize || gpu.staging[end] != *item {
                         gpu.staging[end] = *item;
                         dirty.start = dirty.start.min(end);

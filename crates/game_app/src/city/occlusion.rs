@@ -69,7 +69,7 @@ pub(super) fn cull(
     car: Query<(), With<crate::Vehicle>>,
     trees: Query<(&GlobalTransform, &Aabb, &Mesh3d), With<MeshMaterial3d<scenery::sakura::Tree>>>,
     mut wedges: Local<Vec<Wedge>>,
-    mut last: Local<Option<Arc<Batches>>>,
+    mut last: Local<Option<Arc<CityWindow>>>,
 ) {
     let Some(batch) = city.0.as_ref() else { return };
     if !render::READY.load(std::sync::atomic::Ordering::Acquire) {
@@ -79,11 +79,7 @@ pub(super) fn cull(
         let mode = crate::visuals::AUDIT.load(std::sync::atomic::Ordering::Relaxed);
         let eye = camera.0.translation();
         wedges.clear();
-        wedges.extend(
-            batch.0[Tower as usize]
-                .iter()
-                .filter_map(|t| Wedge::new(t, eye)),
-        );
+        wedges.extend(batch.towers().filter_map(|t| Wedge::new(t, eye)));
         let mut total = 0;
         let mut hidden = 0;
         camera.1.get_mut(TypeId::of::<Mesh3d>()).retain(|&entity| {

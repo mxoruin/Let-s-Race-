@@ -43,6 +43,41 @@ impl Library {
     pub(super) fn forget(&mut self, group: Entity) {
         self.slots.remove(&group);
     }
+    pub(super) fn warm(&mut self, meshes: &mut Assets<Mesh>, props: &Props) {
+        for &(shape, _) in &props.0 {
+            self.template(meshes, shape);
+        }
+    }
+    fn template(&mut self, meshes: &mut Assets<Mesh>, shape: Shape) -> &(Handle<Mesh>, Aabb) {
+        self.handles.entry(shape).or_insert_with(|| {
+            // Render-only meshes leave the main world after the first frame.
+            // Keep the local bounds for every later streamed instance.
+            let mesh = shape.mesh();
+            let bounds = mesh.compute_aabb().expect("nonempty prop");
+            // Fit a yaw-invariant cylinder from actual vertices before
+            // render-only data leaves the main world. A box diagonal
+            // substantially overestimates round tree crowns.
+            let radius = if matches!(shape, Shape::Sakura | Shape::Oak(_)) {
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                    .and_then(|a| a.as_float3())
+                    .map(|positions| {
+                        let center = Vec3::from(bounds.center).xz();
+                        positions
+                            .iter()
+                            .map(|p| Vec3::from(*p).xz().distance_squared(center))
+                            .fold(0., f32::max)
+                            .sqrt()
+                    })
+            } else {
+                None
+            };
+            let handle = meshes.add(mesh);
+            if let Some(r) = radius {
+                self.radii.insert(handle.id(), r);
+            }
+            (handle, bounds)
+        })
+    }
     pub(super) fn spawn(
         &mut self,
         commands: &mut Commands,
@@ -86,34 +121,7 @@ impl Library {
             } else {
                 group
             };
-            let (handle, bounds) = self.handles.entry(shape).or_insert_with(|| {
-                // Render-only meshes leave the main world after the first frame.
-                // Keep the local bounds for every later streamed instance.
-                let mesh = shape.mesh();
-                let bounds = mesh.compute_aabb().expect("nonempty prop");
-                // Fit a yaw-invariant cylinder from actual vertices before
-                // render-only data leaves the main world. A box diagonal
-                // substantially overestimates round tree crowns.
-                let radius = if matches!(shape, Shape::Sakura | Shape::Oak(_)) {
-                    mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-                        .and_then(|a| a.as_float3())
-                        .map(|positions| {
-                            let center = Vec3::from(bounds.center).xz();
-                            positions
-                                .iter()
-                                .map(|p| Vec3::from(*p).xz().distance_squared(center))
-                                .fold(0., f32::max)
-                                .sqrt()
-                        })
-                } else {
-                    None
-                };
-                let handle = meshes.add(mesh);
-                if let Some(r) = radius {
-                    self.radii.insert(handle.id(), r);
-                }
-                (handle, bounds)
-            });
+            let (handle, bounds) = self.template(meshes, shape).clone();
             let id = if i < slots.len() {
                 slots[i].1 = shape;
                 slots[i].0
@@ -125,12 +133,7 @@ impl Library {
                 id
             };
             let mut e = commands.entity(id);
-            e.insert((
-                Mesh3d(handle.clone()),
-                transform,
-                *bounds,
-                Visibility::Inherited,
-            ));
+            e.insert((Mesh3d(handle), transform, bounds, Visibility::Inherited));
             if matches!(shape, Shape::Sakura | Shape::Oak(_)) {
                 e.remove::<MeshMaterial3d<Surface>>().insert(MeshMaterial3d(
                     self.tree[usize::from(shape != Shape::Sakura)].clone(),

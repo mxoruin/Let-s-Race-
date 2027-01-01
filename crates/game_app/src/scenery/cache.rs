@@ -14,12 +14,8 @@ pub struct Ahead {
 }
 
 impl Ahead {
-    pub fn starting_grid_ready(&self, detail: usize) -> bool {
-        self.detail == Some(detail)
-            && (self.incoming.is_none()
-                || game_core::window(0.)
-                    .iter()
-                    .all(|i| self.entries[*i as usize].is_some()))
+    pub fn ready(&self, detail: usize) -> bool {
+        self.detail == Some(detail) && self.ready == COUNT
     }
 
     fn begin(&mut self, detail: usize, meters: f32) {
@@ -79,7 +75,13 @@ impl Ahead {
     }
 }
 
-pub fn prefetch(s: Res<Session>, o: Res<settings::Options>, mut cache: ResMut<Ahead>) {
+pub fn prefetch(
+    s: Res<Session>,
+    o: Res<settings::Options>,
+    mut cache: ResMut<Ahead>,
+    mut library: ResMut<Library>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
     if cache.detail != Some(o.detail) {
         cache.begin(o.detail, s.car.meters);
     }
@@ -90,12 +92,19 @@ pub fn prefetch(s: Res<Session>, o: Res<settings::Options>, mut cache: ResMut<Ah
     while let Some(rx) = c.incoming.as_mut() {
         match rx.get_mut().unwrap().try_recv() {
             Ok((i, section)) => {
+                library.warm(&mut meshes, &section.2);
+                library.warm(&mut meshes, &section.3);
                 c.entries[i] = Some(section);
                 c.ready += 1;
             }
             Err(mpsc::TryRecvError::Empty) => break,
             Err(mpsc::TryRecvError::Disconnected) => {
                 c.incoming = None;
+                if c.ready != COUNT {
+                    warn!("TrackCache worker stopped at {}, rebuilding", c.ready);
+                    c.detail = None;
+                    break;
+                }
                 let bytes = c
                     .entries
                     .iter()

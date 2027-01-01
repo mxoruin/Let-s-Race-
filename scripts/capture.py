@@ -20,6 +20,7 @@ parser.add_argument("--probe-pause",action="store_true",help="Measure queue drai
 parser.add_argument("--ao",action="store_true",help="Show ambient visibility only")
 parser.add_argument("--audit-layers", action="store_true", help="Measure the full scene and isolate each layer before saving")
 parser.add_argument("--drive-probe", action="store_true", help="Advance one physics tick per frame and time 120 moving frames")
+parser.add_argument("--verify-preload", action="store_true", help="Require a complete Pine Ridge cache before capture and no track cache misses")
 parser.add_argument("--max-mean-ms", type=float, help="Fail after capture if the direct path exceeds this frame budget")
 args = parser.parse_args()
 if args.drive_probe and (args.audit_layers or args.compare_resolve or args.probe_pause or args.ao):
@@ -143,5 +144,22 @@ png = wait_for(stable_png,"Frame did not settle. Check for system overlays.",30)
 target.parent.mkdir(parents=True,exist_ok=True)
 target.write_bytes(png)
 print(target.resolve())
+if args.verify_preload:
+    lines = adb("logcat","-d","--pid="+pid).splitlines()
+    def first(marker):
+        for i, line in enumerate(lines):
+            if marker in line:
+                return i
+        raise SystemExit(f"Missing preload evidence for {marker}")
+    complete = first("MapReady chunks=66 ")
+    # Track stats are emitted when the sender disconnects, which can
+    # occur one update after the last section was accepted.
+    capture = first("LR_CAPTURE_READY ")
+    if not (first("TrackCache ready=66 ") < capture and
+            first("CityCache ready=264 ") < complete < capture):
+        raise SystemExit("Map preload order failed")
+    if any("TrackCache miss " in line for line in lines):
+        raise SystemExit("Unexpected track generation during capture")
+    print("Preload verified for 66 chunks and 264 city windows")
 if args.max_mean_ms is not None and not 0 < mean <= args.max_mean_ms:
     raise SystemExit(f"Frame budget exceeded ({args.max_mean_ms:g} ms)")

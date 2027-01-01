@@ -34,3 +34,9 @@ A temporary diagnostic build measured 362.36 and 354.67 ms median at the start a
 | 3 | 355.43 | 419.55 |
 
 The three replays averaged 353.20 ms. All three final images were byte-identical. Normalized RMSE against the previous moving image was 0.000051. The previous moving baseline was a single run at 366.00 ms. The fixed-view direct rounds averaged 334.28, 344.34 and 350.32 ms (342.98 ms combined). Those rounds were recovered from the same Android process via logcat after the host capture process exited. The 180 ms gate remains closed.
+
+## Full map preload, build 57
+
+Run `python3 scripts/capture.py --seconds 6 --drive-probe --verify-preload --max-mean-ms 180` on the installed preview. The check requires 66 track chunks and 264 indexed city windows before capture and rejects logged track cache misses. The track payload alone measured 11,434 KiB at detail 1. City windows shared 82,170 records. Seven track chunks remain active and entering chunks still require GPU uploads.
+
+Android 14 Lavapipe at 1200×540, 168.6–273.0 m. Two runs measured 361.11 and 353.93 ms mean, with P95 of 417.89 and 408.92 ms. Both images matched build 56 byte for byte. The second run passed automated preload verification. The mean of 357.52 ms misses the 180 ms limit and shows no sustained speedup. This probe covers a chunk crossing, not a complete lap.

@@ -17,6 +17,7 @@ mod victory;
 mod visuals;
 mod weather;
 use bevy::prelude::*;
+use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use game_core::{course, Car, Drive, HZ, LENGTH};
 
 #[derive(Default, PartialEq, Clone, Copy, Debug)]
@@ -46,6 +47,28 @@ struct Session {
 
 #[derive(Component)]
 struct Vehicle;
+
+#[derive(Resource, Default, Clone, ExtractResource)]
+struct MapReady(bool);
+
+fn update_map_ready(
+    track: Res<scenery::Ahead>,
+    city: Res<city::Map>,
+    settings: Res<settings::Options>,
+    mut ready: ResMut<MapReady>,
+) {
+    let complete = track.ready(settings.detail) && city.ready();
+    if complete != ready.0 {
+        ready.0 = complete;
+        if complete {
+            info!(
+                "MapReady chunks={} detail={}",
+                game_core::CHUNKS,
+                settings.detail
+            );
+        }
+    }
+}
 
 #[bevy_main]
 fn main() {
@@ -79,6 +102,9 @@ fn main() {
         .add_systems(PreUpdate, (settings::resize, settings::sync).chain())
         .init_resource::<fleet::Fleet>()
         .init_resource::<scenery::Ahead>()
+        .init_resource::<MapReady>()
+        .add_plugins(ExtractResourcePlugin::<MapReady>::default())
+        .add_systems(PostUpdate, update_map_ready)
         .add_systems(
             Update,
             (
@@ -102,6 +128,7 @@ fn main() {
 }
 
 fn loading_complete(
+    map: Option<Res<MapReady>>,
     reveal: Option<Res<transitions::Reveal>>,
     cache: Res<bevy::render::render_resource::PipelineCache>,
     views: Query<&bevy::render::camera::ExtractedCamera>,
@@ -142,7 +169,8 @@ fn loading_complete(
         settings::loading(stage);
         *progress = stage;
     }
-    if views.is_empty()
+    if !map.is_some_and(|m| m.0)
+        || views.is_empty()
         || cache.pipelines().next().is_none()
         || cache.waiting_pipelines().next().is_some()
     {
