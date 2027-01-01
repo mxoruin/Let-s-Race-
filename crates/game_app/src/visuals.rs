@@ -107,10 +107,13 @@ fn snapshot(
             // The first interval still belongs to the stationary camera.
             if !capture.started {
                 capture.started = true;
+                sun_cache::take_counts();
                 capture.samples.reserve_exact(120);
             } else {
                 capture.samples.push(time.delta_secs() * 1000.);
                 if capture.samples.len() == 120 {
+                    let (hits, draws) = sun_cache::take_counts();
+                    info!("LR_SUN reuse={hits} redraw={draws}");
                     capture.samples.sort_unstable_by(f32::total_cmp);
                     info!(
                         "LR_DRIVE mean={:.2} p95={:.2} meters={:.1}",

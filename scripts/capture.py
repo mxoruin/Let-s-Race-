@@ -20,9 +20,12 @@ parser.add_argument("--probe-pause",action="store_true",help="Measure queue drai
 parser.add_argument("--ao",action="store_true",help="Show ambient visibility only")
 parser.add_argument("--audit-layers", action="store_true", help="Measure the full scene and isolate each layer before saving")
 parser.add_argument("--drive-probe", action="store_true", help="Advance one physics tick per frame and time 120 moving frames")
+parser.add_argument("--verify-shadows", action="store_true", help="Check static depth reuse and redraw during the moving probe")
 parser.add_argument("--verify-preload", action="store_true", help="Require a complete Pine Ridge cache before capture and no track cache misses")
 parser.add_argument("--max-mean-ms", type=float, help="Fail after capture if the direct path exceeds this frame budget")
 args = parser.parse_args()
+if args.verify_shadows and not args.drive_probe:
+    parser.error("--verify-shadows requires --drive-probe")
 if args.drive_probe and (args.audit_layers or args.compare_resolve or args.probe_pause or args.ao):
     parser.error("Run the moving test separately")
 if args.max_mean_ms is not None and (not (args.compare_resolve or args.drive_probe) or not math.isfinite(args.max_mean_ms) or args.max_mean_ms <= 0):
@@ -96,6 +99,14 @@ if args.drive_probe:
     result = wait_for(drive,"Moving test timed out",240)
     print(result,flush=True)
     mean = float(result.split("LR_DRIVE mean=")[1].split()[0])
+    if args.verify_shadows:
+        rows = [line.split("LR_SUN ")[1] for line in adb("logcat","-d","--pid="+pid).splitlines() if "LR_SUN " in line]
+        if not rows:
+            raise SystemExit("Missing shadow counters")
+        print("Shadow cache", rows[-1])
+        counts = dict(pair.split("=") for pair in rows[-1].split())
+        if int(counts["reuse"]) <= 0 or int(counts["redraw"]) <= 0:
+            raise SystemExit("Expected both reuse and refresh while driving")
 if args.audit_layers:
     def costs():
         time.sleep(2)
