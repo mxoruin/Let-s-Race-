@@ -22,3 +22,15 @@ The moving probe starts at 168.6 m after 32 settling frames. It advances the sol
 The GTAO change was reverted because the difference was within round variation. The two culling runs had identical final images in both tests. The four logged district updates submitted 1613, 1751, 1614 and 1424 city parts before facade occlusion and 1600, 1558, 1362 and 1102 afterward, all in 13 draws. This reduces submitted geometry without a clear timing improvement on the emulator. The direct path and moving path both miss the release budget.
 
 The separate sampler was reverted after the moving test. The retained build uses the original material sampling. Each moving result is one run. On the tree bounds build, Android SurfaceFlinger independently reported 369.14 ms mean and 426.15 ms P95 over 100 presentation intervals overlapping the drive. The CPU-only emulator cannot establish the phone GPU cost.
+
+## Shared GTAO neighbourhood
+
+A temporary diagnostic build measured 362.36 and 354.67 ms median at the start and end. Skipping bilateral AO reconstruction gave 308.00 ms. Omitting all AO gave 304.25 ms. Omitting the city, trees and car together gave 173.63 ms, which fails the full-scene requirement. These probes overlap. The temporary shader overrides were removed before testing the new reconstruction pass.
+
+| 120-frame moving replay | Mean ms | P95 ms |
+|---|---:|---:|
+| 1 | 350.92 | 406.88 |
+| 2 | 353.26 | 415.56 |
+| 3 | 355.43 | 419.55 |
+
+The three replays averaged 353.20 ms. All three final images were byte-identical. Normalized RMSE against the previous moving image was 0.000051. The previous moving baseline was a single run at 366.00 ms. The fixed-view direct rounds averaged 334.28, 344.34 and 350.32 ms (342.98 ms combined). Those rounds were recovered from the same Android process via logcat after the host capture process exited. The 180 ms gate remains closed.

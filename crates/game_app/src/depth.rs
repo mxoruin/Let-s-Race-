@@ -42,6 +42,8 @@ pub(crate) struct Buffers {
     sky: TextureView,
     normal: TextureView,
     raw: TextureView,
+    filtered: TextureView,
+    reconstruct: BindGroup,
     reflected_sky: TextureView,
     reflected_normal: TextureView,
     read: BindGroup,
@@ -133,7 +135,7 @@ fn prepare(
                 },
             }),
         );
-        commands.insert_resource(Ids(horizon, filter));
+        commands.insert_resource(Ids(horizon, filter, pipeline("reconstruct", &merge, None)));
         let params = device.create_buffer(&BufferDescriptor {
             label: Some("AO view"),
             size: 96,
@@ -195,18 +197,25 @@ fn prepare(
         &p.layout,
         &BindGroupEntries::sequential((depth.view(), &normal, p.params.as_entire_binding())),
     );
-    let apply = device.create_bind_group(
-        "bilateral",
-        &p.merge,
-        &BindGroupEntries::sequential((
-            depth.view(),
-            &normal,
-            p.params.as_entire_binding(),
-            &raw,
-            &sky,
-        )),
-    );
+    let filtered = make(ViewTarget::TEXTURE_FORMAT_HDR, 2);
+    let bind = |input: &TextureView| {
+        device.create_bind_group(
+            "bilateral",
+            &p.merge,
+            &BindGroupEntries::sequential((
+                depth.view(),
+                &normal,
+                p.params.as_entire_binding(),
+                input,
+                &sky,
+            )),
+        )
+    };
+    let reconstruct = bind(&raw);
+    let apply = bind(&filtered);
     commands.insert_resource(Buffers {
+        reconstruct,
+        filtered,
         id: depth.view().id(),
         size: UVec2::new(
             depth.texture.width().div_ceil(2),
@@ -223,6 +232,7 @@ fn prepare(
 }
 #[derive(Resource)]
 pub(crate) struct Ids(
+    pub(crate) CachedRenderPipelineId,
     pub(crate) CachedRenderPipelineId,
     pub(crate) CachedRenderPipelineId,
 );
@@ -357,14 +367,22 @@ impl ViewNode for RaceOpaque {
         }
         let ids = world.resource::<Ids>();
         let cache = world.resource::<PipelineCache>();
-        let (Some(a), Some(f)) = (
+        let (Some(a), Some(f), Some(rebuild)) = (
             cache.get_render_pipeline(ids.0),
             cache.get_render_pipeline(ids.1),
+            cache.get_render_pipeline(ids.2),
         ) else {
             return Ok(());
         };
         for (label, out, pipeline, group, load) in [
             ("GTAO", &b.raw, a, &b.read, false),
+            (
+                "AO reconstruction",
+                &b.filtered,
+                rebuild,
+                &b.reconstruct,
+                false,
+            ),
             (
                 "ambient resolve",
                 target.main_texture_view(),

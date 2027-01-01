@@ -81,52 +81,54 @@ fn slice(p:vec2<i32>,pos:vec3<f32>,v:vec3<f32>,n:vec3<f32>,axis:vec2<f32>,radius
 }
 // Joint bilateral blur and reconstruction. Plane distance allows samples
 // along sloping roads while rejecting foreground/background boundaries.
-fn obscurance(p:vec2<i32>,contact:f32)->f32{
-    let z=metres(p);
-    if z>65. {return contact;}
-    // Fetch once. Flat open ground needs no bilateral weights when
-    // the entire kernel has zero horizon occlusion.
-    let extent=vec2<i32>(textureDimensions(ao))-1;
-    let q0=clamp(p/2+vec2<i32>(-1,-1),vec2<i32>(0),extent);
-    let s0=textureLoad(ao,q0,0);
-    let q1=clamp(p/2+vec2<i32>(0,-1),vec2<i32>(0),extent);
-    let s1=textureLoad(ao,q1,0);
-    let q2=clamp(p/2+vec2<i32>(1,-1),vec2<i32>(0),extent);
-    let s2=textureLoad(ao,q2,0);
-    let q3=clamp(p/2+vec2<i32>(-1,0),vec2<i32>(0),extent);
-    let s3=textureLoad(ao,q3,0);
-    let q4=clamp(p/2+vec2<i32>(0,0),vec2<i32>(0),extent);
-    let s4=textureLoad(ao,q4,0);
-    let q5=clamp(p/2+vec2<i32>(1,0),vec2<i32>(0),extent);
-    let s5=textureLoad(ao,q5,0);
-    let q6=clamp(p/2+vec2<i32>(-1,1),vec2<i32>(0),extent);
-    let s6=textureLoad(ao,q6,0);
-    let q7=clamp(p/2+vec2<i32>(0,1),vec2<i32>(0),extent);
-    let s7=textureLoad(ao,q7,0);
-    let q8=clamp(p/2+vec2<i32>(1,1),vec2<i32>(0),extent);
-    let s8=textureLoad(ao,q8,0);
-    if s0.x+s1.x+s2.x+s3.x+s4.x+s5.x+s6.x+s7.x+s8.x==0. {return contact;}
-    let n=normalAt(textureLoad(normals,p,0).rg);
-    // Rotate only the central normal. Dot products are invariant under rotation.
-    let viewN=(camera.view*vec4<f32>(n,0.)).xyz;
-    let plane=dot(viewN,ray(p));
-    let slope=viewN.xy*vec2<f32>(1.,-1.)/camera.proj.w;
-    let limit=1./(0.024+0.002*z);
-    let result=weighted(s0,vec2<f32>(q0*2-p),plane,slope,limit,z,n)+
-        weighted(s1,vec2<f32>(q1*2-p),plane,slope,limit,z,n)+
-        weighted(s2,vec2<f32>(q2*2-p),plane,slope,limit,z,n)+
-        weighted(s3,vec2<f32>(q3*2-p),plane,slope,limit,z,n)+
-        weighted(s4,vec2<f32>(q4*2-p),plane,slope,limit,z,n)+
-        weighted(s5,vec2<f32>(q5*2-p),plane,slope,limit,z,n)+
-        weighted(s6,vec2<f32>(q6*2-p),plane,slope,limit,z,n)+
-        weighted(s7,vec2<f32>(q7*2-p),plane,slope,limit,z,n)+
-        weighted(s8,vec2<f32>(q8*2-p),plane,slope,limit,z,n);
-    return contact+(1.-contact)*result.x/max(result.y,0.001);
+// All four destinations have the same 3x3 neighbourhood. Store a full
+// resolution result in the four channels of each half-resolution texel.
+struct Centre {
+    n:vec3<f32>, z:f32, plane:f32, slope:vec2<f32>, limit:f32,
 }
-fn weighted(s:vec4<f32>,d:vec2<f32>,plane:f32,slope:vec2<f32>,limit:f32,z:f32,n:vec3<f32>)->vec2<f32>{
-    let dz=abs(plane*(s.y-z)+dot(slope,d)*s.y);
-    let w=max(0.,1.-dz*limit)*smoothstep(0.68,0.97,dot(n,normalAt(s.zw)))/(1.+dot(d,d)*0.32);
-    return vec2<f32>(s.x*w,w);
+fn centre(p:vec2<i32>)->Centre{
+    let n=normalAt(textureLoad(normals,p,0).rg);
+    let z=metres(p);
+    let v=(camera.view*vec4<f32>(n,0.)).xyz;
+    return Centre(n,z,dot(v,ray(p)),v.xy*vec2<f32>(1.,-1.)/camera.proj.w,
+                  select(0.,1./(0.024+0.002*z),z<=65.));
+}
+fn weight(c:Centre,d:vec2<f32>,z:f32,n:vec3<f32>)->f32{
+    let dz=abs(c.plane*(z-c.z)+dot(c.slope,d)*z);
+    return max(0.,1.-dz*c.limit)*smoothstep(0.68,0.97,dot(c.n,n))/(1.+dot(d,d)*0.32);
+}
+@fragment fn reconstruct(@builtin(position) pixel:vec4<f32>)->@location(0) vec4<f32>{
+    let q=vec2<i32>(pixel.xy);
+    let p=q*2;
+    let end=vec2<i32>(textureDimensions(depthTex))-1;
+    let a=centre(p);
+    let b=centre(min(end,p+vec2<i32>(1,0)));
+    let c=centre(min(end,p+vec2<i32>(0,1)));
+    let d=centre(min(end,p+vec2<i32>(1,1)));
+    let enabled=vec4<f32>(a.limit,b.limit,c.limit,d.limit)>vec4<f32>(0.);
+    if !any(enabled) {return vec4<f32>(0.);}
+    let extent=vec2<i32>(textureDimensions(ao))-1;
+    var sum=vec4<f32>(0.);
+    var total=vec4<f32>(0.);
+    for(var y=-1;y<=1;y++){
+        for(var x=-1;x<=1;x++){
+            let tap=clamp(q+vec2<i32>(x,y),vec2<i32>(0),extent);
+            let s=textureLoad(ao,tap,0);
+            let delta=vec2<f32>(tap*2-p);
+            let n=normalAt(s.zw);
+            let w=vec4<f32>(weight(a,delta,s.y,n),
+                weight(b,delta-vec2<f32>(1.,0.),s.y,n),
+                weight(c,delta-vec2<f32>(0.,1.),s.y,n),
+                weight(d,delta-vec2<f32>(1.,1.),s.y,n));
+            sum+=s.x*w;
+            total+=w;
+        }
+    }
+    return select(vec4<f32>(0.),sum/max(total,vec4<f32>(0.001)),enabled);
+}
+fn obscurance(p:vec2<i32>,contact:f32)->f32{
+    let block=textureLoad(ao,p/2,0);
+    return contact+(1.-contact)*block[(p.x&1)+2*(p.y&1)];
 }
 fn ambient_loss(p:vec2<i32>)->vec3<f32>{
     let s=textureLoad(sky,p,0);

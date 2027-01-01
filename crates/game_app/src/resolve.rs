@@ -89,7 +89,9 @@ fn select_path(
     // stock path on other surfaces and while the shader is compiling.
     if debug.0
         || ids.is_none_or(|ids| {
-            cache.get_render_pipeline(ids.0).is_none() || cache.get_render_pipeline(ids.1).is_none()
+            cache.get_render_pipeline(ids.0).is_none()
+                || cache.get_render_pipeline(ids.1).is_none()
+                || cache.get_render_pipeline(ids.2).is_none()
         })
         || BENCH_STOCK.load(Ordering::Relaxed)
         || !view.hdr

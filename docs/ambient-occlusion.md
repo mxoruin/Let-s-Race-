@@ -1,4 +1,4 @@
-# Ambient visibility in 0.1.49
+# Ambient visibility
 
 The Android renderer uses one screen-space GTAO effect. The opaque and cutout phases write HDR colour, diffuse sky contribution with a contact mask, octahedral world normals and reverse-Z depth. The material shaders keep headlight beams, clearcoat, sunlight, emissions, rain and atmospheric haze out of the diffuse sky contribution.
 
@@ -6,7 +6,9 @@ The horizon shader runs at half width and half height. It integrates two bidirec
 
 Rounded chassis and tyre footprints follow the moving vehicle. The player is the only moving solid vehicle in solo mode. Spray and petals use blended non-depth-writing geometry. Screen-space visibility cannot recover occluders outside the view or hidden behind the first surface.
 
-The direct Android path subtracts the occluded diffuse sky term during ACES. Other output formats use a subtractive blend in HDR before tone mapping. The depth attachment must now be stored. Additional memory and bandwidth are required even when few surfaces are occluded.
+Each group of four adjacent output pixels shares the same nine horizon samples. A reconstruction pass decodes each neighbouring normal once, evaluates four independent sets of depth and normal weights, and stores the results in RGBA order (top left, top right, bottom left, bottom right). Odd image dimensions clamp the unused lanes at the boundary. The extra RGBA16F attachment requires 1,296,000 bytes at 1200×540 before driver padding.
+
+The direct Android path subtracts the occluded diffuse sky term during ACES. Other output formats use a subtractive blend in HDR before tone mapping. The depth attachment must be stored. Additional memory and bandwidth are required even when few surfaces are occluded.
 
 ## Reproduce
 
