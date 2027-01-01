@@ -364,7 +364,7 @@ impl Batches {
 // the two districts behind the car and those across the lap seam.
 struct Pool {
     records: Vec<Record>,
-    bounds: Vec<bevy::render::primitives::Sphere>,
+    bounds: Vec<render::Bounds>,
 }
 struct CityWindow {
     pool: Arc<Pool>,
@@ -379,6 +379,12 @@ impl CityWindow {
     }
 }
 fn preload() -> Vec<Arc<CityWindow>> {
+    let templates = KINDS.map(|kind| {
+        let mut mesh = shapes::MeshData::default();
+        mesh.shape(kind);
+        bevy::render::primitives::Aabb::enclosing(mesh.vertices.iter().map(|v| Vec3::from_slice(v)))
+            .unwrap()
+    });
     let mut pool = Pool {
         records: vec![],
         bounds: vec![],
@@ -391,14 +397,7 @@ fn preload() -> Vec<Arc<CityWindow>> {
                 for (k, items) in b.0.into_iter().enumerate() {
                     let start = pool.records.len() as u32;
                     for item in items {
-                        pool.bounds.push(bevy::render::primitives::Sphere {
-                            center: Vec3::from_slice(&item).into(),
-                            radius: if KINDS[k] == Lamp {
-                                9.
-                            } else {
-                                Vec3::from_slice(&item[4..]).length() * 0.6 + 0.05
-                            },
-                        });
+                        pool.bounds.push(render::Bounds::new(&item, &templates[k]));
                         pool.records.push(item);
                     }
                     ranges[k] = start..pool.records.len() as u32;

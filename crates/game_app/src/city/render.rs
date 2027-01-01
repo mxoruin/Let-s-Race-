@@ -47,6 +47,53 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Render, queue_city.in_set(RenderSet::Queue))
         .add_systems(Render, prepare_gpu.in_set(RenderSet::PrepareResources));
 }
+// Transform template bounds once, matching the rotation in city.wgsl.
+// The sphere gives a quick plane test. Refine straddlers with the box.
+pub(super) struct Bounds {
+    center: bevy::math::Vec3A,
+    half: bevy::math::Vec3A,
+    radius: f32,
+}
+impl Bounds {
+    pub(super) fn new(r: &Record, local: &bevy::render::primitives::Aabb) -> Self {
+        let (c, s) = (r[3], r[7]);
+        let b = if r[15] == 1. { 0. } else { r[15] };
+        let a = (1. - b * b).sqrt();
+        let x = Vec3::new(c * a, b, -s * a) * r[4];
+        let y = Vec3::new(-c * b, a, s * b) * r[5];
+        let z = Vec3::new(s, 0., c) * r[6];
+        let p = local.center;
+        let h = local.half_extents;
+        let center = Vec3::from_slice(r) + x * p.x + y * p.y + z * p.z;
+        let half = x.abs() * h.x + y.abs() * h.y + z.abs() * h.z + Vec3::splat(0.02);
+        let radius = (Vec3::from(h) * Vec3::from_slice(&r[4..])).length() + 0.04;
+        Self {
+            center: center.into(),
+            half: half.into(),
+            radius,
+        }
+    }
+    fn visible(&self, f: &Frustum, mirror_y: Option<f32>) -> bool {
+        let mut center = self.center;
+        let mut half = self.half;
+        let mut radius = self.radius;
+        if let Some(y) = mirror_y.filter(|_| center.y < half.y) {
+            // The mirror shader extends foundations down to the eye,
+            // or clamps vertices to the water plane.
+            let lo = (center.y - half.y).min(y - 0.12);
+            let hi = (center.y + half.y).max(0.02);
+            center.y = (lo + hi) * 0.5;
+            half.y = (hi - lo) * 0.5;
+            radius = half.length();
+        }
+        // Infinite reverse-Z projection has no finite far plane.
+        let p = center.extend(1.);
+        f.half_spaces[..5].iter().all(|plane| {
+            let d = plane.normal_d().dot(p);
+            d >= 0. || (d >= -radius && d >= -plane.normal().abs().dot(half))
+        })
+    }
+}
 #[derive(Resource)]
 struct CityGpu {
     pipeline: CachedRenderPipelineId,
@@ -60,14 +107,15 @@ struct CityGpu {
     reflected: BindGroup,
     mirror_uniform: Buffer,
     instances: Option<Buffer>,
-    draws: Vec<(Range<u32>, Range<u32>)>,
+    draws: Vec<(Range<u32>, [Range<u32>; 2])>,
     stats: AtomicBool,
     source: Option<Arc<CityWindow>>,
     staging: Vec<Record>,
-    visible: Vec<bool>,
+    visible: Vec<u8>,
     occluders: Vec<occlusion::Wedge>,
     ends: [u32; TEMPLATES.len()],
-    previous_clip: Option<Mat4>,
+    previous_clip: Option<(Mat4, Option<Mat4>)>,
+    cuts: [[u32; 2]; TEMPLATES.len()],
 }
 fn stream_layout(start: u32, count: u32, step_mode: VertexStepMode) -> VertexBufferLayout {
     VertexBufferLayout {
@@ -264,6 +312,7 @@ impl CityGpu {
             occluders: vec![],
             ends: [0; TEMPLATES.len()],
             previous_clip: None,
+            cuts: [[0; 2]; TEMPLATES.len()],
         }
     }
 }
@@ -307,22 +356,31 @@ fn prepare_gpu(
             bytemuck::cast_slice(&fx.data[..fx.count]),
         );
     }
-    if !new_area && gpu.previous_clip == Some(clip) {
+    let mirror = views
+        .iter()
+        .find(|(v, c)| v.hdr && c.order < 0)
+        .map(|(v, _)| {
+            let matrix = v
+                .clip_from_world
+                .unwrap_or_else(|| v.clip_from_view * v.world_from_view.compute_matrix().inverse());
+            (matrix, v.world_from_view.translation())
+        });
+    let key = (clip, mirror.map(|m| m.0));
+    if !new_area && gpu.previous_clip == Some(key) {
         return;
     }
-    gpu.previous_clip = Some(clip);
+    gpu.previous_clip = Some(key);
     let mut data = [0f32; 20];
     data[..16].copy_from_slice(&clip.to_cols_array());
     data[16..].copy_from_slice(&view.world_from_view.translation().extend(1.).to_array());
     queue.write_buffer(&gpu.uniform, 0, bytemuck::cast_slice(&data));
 
     // Reject only fully offscreen templates. Lamp origins sit at their foot.
-    let reflected = views.iter().find(|(_, c)| c.order < 0).map(|(v, _)| {
-        let matrix = v.clip_from_view * v.world_from_view.compute_matrix().inverse();
+    let reflected = mirror.map(|(matrix, pos)| {
         data[..16].copy_from_slice(&matrix.to_cols_array());
-        data[16..].copy_from_slice(&v.world_from_view.translation().extend(1.).to_array());
+        data[16..].copy_from_slice(&pos.extend(1.).to_array());
         queue.write_buffer(&gpu.mirror_uniform, 0, bytemuck::cast_slice(&data));
-        Frustum::from_clip_from_world(&matrix)
+        (Frustum::from_clip_from_world(&matrix), pos.y)
     });
     let frustum = Frustum::from_clip_from_world(&clip);
     // Both eyes have identical horizontal positions. Only use solid
@@ -337,7 +395,7 @@ fn prepare_gpu(
         occlusion::Wedge::new(t, eye)
     }));
     if new_area {
-        gpu.visible.resize(batch.capacity, false);
+        gpu.visible.resize(batch.capacity, 0);
         gpu.staging.resize(batch.capacity, [0.; 16]);
         gpu.source = Some(batch.clone());
     }
@@ -355,10 +413,12 @@ fn prepare_gpu(
                 let i = next;
                 next += 1;
                 let id = index as usize;
-                let mut visible = frustum.intersects_sphere(&batch.pool.bounds[id], false)
-                    || reflected
-                        .as_ref()
-                        .is_some_and(|f| f.intersects_sphere(&batch.pool.bounds[id], false));
+                let bounds = &batch.pool.bounds[id];
+                let main = bounds.visible(&frustum, None);
+                let reflection = reflected
+                    .as_ref()
+                    .is_some_and(|(f, y)| bounds.visible(f, Some(*y)));
+                let mut visible = main || reflection;
                 // Lamp origins are at their feet and wires are sloped.
                 if visible && !matches!(kind, Tower | Lamp | Wire) {
                     let part = &batch.pool.records[id];
@@ -373,6 +433,11 @@ fn prepare_gpu(
                             .any(|w| w.hides(delta, radius, low, high, eye.y));
                     }
                 }
+                let visible = if visible {
+                    main as u8 | ((reflection as u8) << 1)
+                } else {
+                    0
+                };
                 changed |= visible != gpu.visible[i];
                 gpu.visible[i] = visible;
             }
@@ -384,15 +449,25 @@ fn prepare_gpu(
                 .iter()
                 .rev()
                 .flat_map(|&kind| &batch.ids[kind as usize]);
-            for (&id, &show) in items.zip(&gpu.visible[start..next]) {
-                if show {
-                    let item = &batch.pool.records[id as usize];
-                    if new_area || end >= gpu.ends[k] as usize || gpu.staging[end] != *item {
-                        gpu.staging[end] = *item;
-                        dirty.start = dirty.start.min(end);
-                        dirty.end = end + 1;
+            // Main-only, shared, mirror-only. Each camera still needs just
+            // one contiguous draw and shared records are uploaded once.
+            for mask in [1, 3, 2] {
+                for (&id, &show) in items.clone().zip(&gpu.visible[start..next]) {
+                    if show == mask {
+                        let item = &batch.pool.records[id as usize];
+                        if new_area || end >= gpu.ends[k] as usize || gpu.staging[end] != *item {
+                            gpu.staging[end] = *item;
+                            dirty.start = dirty.start.min(end);
+                            dirty.end = end + 1;
+                        }
+                        end += 1;
                     }
-                    end += 1;
+                }
+                if mask == 1 {
+                    gpu.cuts[k][0] = end as u32;
+                }
+                if mask == 3 {
+                    gpu.cuts[k][1] = end as u32;
                 }
             }
             gpu.ends[k] = end as u32;
@@ -408,8 +483,10 @@ fn prepare_gpu(
             }
         }
         if gpu.ends[k] > start as u32 {
-            gpu.draws
-                .push((gpu.ranges[k].clone(), start as u32..gpu.ends[k]));
+            gpu.draws.push((
+                gpu.ranges[k].clone(),
+                [start as u32..gpu.cuts[k][1], gpu.cuts[k][0]..gpu.ends[k]],
+            ));
         }
         start = next;
     }
@@ -523,7 +600,11 @@ impl RenderCommand<Opaque3d> for DrawCity {
         pass.set_index_buffer(gpu.indices.slice(..), 0, IndexFormat::Uint32);
         let mut copies = 0;
         let mut calls = 0;
-        for (mesh, instances) in &gpu.draws {
+        for (mesh, ranges) in &gpu.draws {
+            let instances = &ranges[(view.order < 0) as usize];
+            if instances.is_empty() {
+                continue;
+            }
             pass.draw_indexed(mesh.clone(), 0, instances.clone());
             copies += instances.len();
             calls += 1;
@@ -545,7 +626,17 @@ impl RenderCommand<Opaque3d> for DrawCity {
             }
         }
         if gpu.stats.swap(false, Ordering::Relaxed) {
-            info!("CityDraw copies={copies} calls={calls}");
+            let mut union = 0;
+            let mut main = 0;
+            let mut mirror = 0;
+            for (_, r) in &gpu.draws {
+                union += r[1].end - r[0].start;
+                main += r[0].len();
+                mirror += r[1].len();
+            }
+            info!(
+                "CityDraw copies={copies} calls={calls} union={union} main={main} mirror={mirror}"
+            );
         }
         RenderCommandResult::Success
     }

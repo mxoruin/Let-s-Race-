@@ -21,9 +21,12 @@ parser.add_argument("--ao",action="store_true",help="Show ambient visibility onl
 parser.add_argument("--audit-layers", action="store_true", help="Measure the full scene and isolate each layer before saving")
 parser.add_argument("--drive-probe", action="store_true", help="Advance one physics tick per frame and time 120 moving frames")
 parser.add_argument("--verify-shadows", action="store_true", help="Check static depth reuse and redraw during the moving probe")
+parser.add_argument("--verify-culling", action="store_true", help="Check main and mirror instance ranges over moving city windows")
 parser.add_argument("--verify-preload", action="store_true", help="Require a complete Pine Ridge cache before capture and no track cache misses")
 parser.add_argument("--max-mean-ms", type=float, help="Fail after capture if the direct path exceeds this frame budget")
 args = parser.parse_args()
+if args.verify_culling and not args.drive_probe:
+    parser.error("--verify-culling requires --drive-probe")
 if args.verify_shadows and not args.drive_probe:
     parser.error("--verify-shadows requires --drive-probe")
 if args.drive_probe and (args.audit_layers or args.compare_resolve or args.probe_pause or args.ao):
@@ -99,6 +102,19 @@ if args.drive_probe:
     result = wait_for(drive,"Moving test timed out",240)
     print(result,flush=True)
     mean = float(result.split("LR_DRIVE mean=")[1].split()[0])
+    if args.verify_culling:
+        rows = [line.split("CityDraw ")[1] for line in adb("logcat","-d","--pid="+pid).splitlines() if "CityDraw " in line]
+        saved = submitted = 0
+        for row in rows:
+            counts = dict(pair.split("=") for pair in row.split())
+            main, mirror, union = (int(counts[key]) for key in ("main", "mirror", "union"))
+            if not (0 < min(main, mirror) <= max(main, mirror) <= union <= main + mirror):
+                raise SystemExit(f"Invalid city ranges: {row}")
+            submitted += main + mirror
+            saved += 2 * union - main - mirror
+        if len(rows) < 2 or not saved:
+            raise SystemExit("Expected distinct camera ranges across multiple city windows")
+        print(f"City samples={len(rows)} submitted={submitted} skipped_vs_union={saved}")
     if args.verify_shadows:
         rows = [line.split("LR_SUN ")[1] for line in adb("logcat","-d","--pid="+pid).splitlines() if "LR_SUN " in line]
         if not rows:
