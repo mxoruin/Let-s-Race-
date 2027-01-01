@@ -101,6 +101,7 @@ struct CityGpu {
     tyre_buffer: Buffer,
     vertices: Buffer,
     indices: Buffer,
+    trail_start: u32,
     ranges: Vec<Range<u32>>,
     uniform: Buffer,
     bind: BindGroup,
@@ -145,6 +146,19 @@ impl CityGpu {
                 first..mesh.indices.len() as u32
             })
             .collect();
+        let before = mesh.vertices.len();
+        let keep = indexing::remap(before, &mut mesh.indices, |i| {
+            mesh.vertices[i].map(f32::to_bits)
+        });
+        indexing::gather(&mut mesh.vertices, &keep);
+        info!(
+            "LR_INDEX kind=city before={before} after={} corners={}",
+            keep.len(),
+            mesh.indices.len()
+        );
+        // Append one shared quad after the template ranges.
+        let trail_start = mesh.indices.len() as u32;
+        mesh.indices.extend([0, 1, 2, 0, 2, 3]);
         let vertices = device.create_buffer_with_data(&BufferInitDescriptor {
             label: Some("city templates"),
             contents: bytemuck::cast_slice(&mesh.vertices),
@@ -298,6 +312,7 @@ impl CityGpu {
             tyre_buffer,
             vertices,
             indices,
+            trail_start,
             ranges,
             uniform,
             bind,
@@ -622,7 +637,7 @@ impl RenderCommand<Opaque3d> for DrawCity {
                     &[],
                 );
                 pass.set_vertex_buffer(0, gpu.tyre_buffer.slice(..));
-                pass.draw(0..6, 0..fx.count as u32);
+                pass.draw_indexed(gpu.trail_start..gpu.trail_start + 6, 0, 0..fx.count as u32);
             }
         }
         if gpu.stats.swap(false, Ordering::Relaxed) {

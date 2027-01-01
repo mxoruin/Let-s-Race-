@@ -11,11 +11,13 @@ pub struct Capture {
     started: bool,
     samples: Vec<f32>,
 }
+pub static INDEX_AUDIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn install(app: &mut App) {
     if settings::activity_int("auditLayers") == 1 {
         app.add_systems(Last, audit);
     }
     let tick = settings::activity_int("captureTick");
+    INDEX_AUDIT.store(tick > 0, std::sync::atomic::Ordering::Relaxed);
     let frame = (tick > 0).then(|| (tick - 1).min(36000) as u32);
     app.insert_resource(Capture {
         frame,

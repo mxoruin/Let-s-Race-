@@ -117,7 +117,7 @@ pub(super) fn mesh(index: i32, side: f32, detail: usize) -> [Mesh; 3] {
     };
     let mid = coarse(2);
     let far = coarse(4);
-    [full, mid, far]
+    [full, mid, far].map(|m| indexing::mesh(m, "cliff"))
 }
 
 // Bake a seamless linear tangent-space map once. Thin valleys in the height

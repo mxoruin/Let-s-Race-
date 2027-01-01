@@ -171,6 +171,17 @@ png = wait_for(stable_png,"Frame did not settle. Check for system overlays.",30)
 target.parent.mkdir(parents=True,exist_ok=True)
 target.write_bytes(png)
 print(target.resolve())
+index_rows = {}
+for line in adb("logcat", "-d", "--pid="+pid).splitlines():
+    if "LR_INDEX " not in line:
+        continue
+    fields = dict(pair.split("=") for pair in line.split("LR_INDEX ")[1].split())
+    totals = index_rows.setdefault(fields["kind"], [0, 0, 0, 0])
+    totals[0] += 1
+    for i, key in enumerate(("before", "after", "corners"), 1):
+        totals[i] += int(fields[key])
+for kind, (builds, before, after, corners) in sorted(index_rows.items()):
+    print(f"{kind} builds={builds} stored_vertices={before}->{after} triangle_corners={corners}")
 if args.verify_preload:
     lines = adb("logcat","-d","--pid="+pid).splitlines()
     def first(marker):

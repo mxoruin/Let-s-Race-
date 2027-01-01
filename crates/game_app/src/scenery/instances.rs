@@ -94,7 +94,7 @@ impl Library {
                 self.levels.insert(shape, levels);
                 full
             } else {
-                meshes.add(mesh)
+                meshes.add(indexing::mesh(mesh, "prop"))
             };
             (handle, bounds)
         })

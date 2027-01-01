@@ -96,7 +96,7 @@ pub(super) fn trees(source: Mesh, mut stream: &[u8], blossom: bool) -> [Mesh; 3]
     };
     let mid = next(1.38);
     let far = next(2.05);
-    [source, mid, far]
+    [source, mid, far].map(|m| indexing::mesh(m, "tree"))
 }
 
 pub(crate) fn select(

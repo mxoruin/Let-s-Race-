@@ -3,6 +3,7 @@ mod city;
 mod depth;
 mod fleet;
 mod hud;
+mod indexing;
 mod pause;
 mod performance;
 mod resolve;

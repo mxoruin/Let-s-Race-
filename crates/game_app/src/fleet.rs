@@ -40,7 +40,14 @@ pub fn load(mut fleet: ResMut<Fleet>, mut s: ResMut<Session>) {
                 Builder::new()
                     .name("glb".into())
                     .stack_size(4 << 20)
-                    .spawn(move || garage_model::load(std::path::Path::new(&path), id))
+                    .spawn(move || {
+                        let mut model = garage_model::load(std::path::Path::new(&path), id)?;
+                        compact(&mut model, "garage_car");
+                        if let Some(race) = model.race.as_mut() {
+                            compact(race, "race_car");
+                        }
+                        Some(model)
+                    })
                     .ok()
             });
         s.preparing = true;
@@ -61,4 +68,35 @@ pub fn load(mut fleet: ResMut<Fleet>, mut s: ResMut<Session>) {
         fleet.notified = true;
         settings::call("modelReady");
     }
+}
+
+// UV0 and lamp UV1 are generated from position. Keep the paint multiplier
+// in the key so that future repaints cannot expose a previously hidden seam.
+fn compact(model: &mut Model, kind: &str) {
+    let before = model.points.len();
+    let mut paint = vec![None; before];
+    for &(i, l) in &model.paint {
+        paint[i] = Some(l.to_bits());
+    }
+    let keep = indexing::remap(before, &mut model.indices, |i| {
+        (
+            model.points[i].map(f32::to_bits),
+            model.normals[i].map(f32::to_bits),
+            model.colors[i].map(f32::to_bits),
+            paint[i],
+        )
+    });
+    indexing::gather(&mut model.points, &keep);
+    indexing::gather(&mut model.normals, &keep);
+    indexing::gather(&mut model.colors, &keep);
+    model.paint = keep
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &old)| paint[old].map(|l| (i, f32::from_bits(l))))
+        .collect();
+    info!(
+        "LR_INDEX kind={kind} before={before} after={} corners={}",
+        keep.len(),
+        model.indices.len()
+    );
 }

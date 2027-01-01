@@ -114,7 +114,7 @@ struct Trail {
     @location(2) @interpolate(flat) petal:u32,
 }
 @vertex fn trail_vertex(@builtin(vertex_index) i:u32,@location(0) ends:vec4<f32>,@location(1) params:vec4<f32>)->Trail{
-    let corners=array<vec2<f32>,6>(vec2<f32>(-1.,-1.),vec2<f32>(1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,1.));
+    let corners=array<vec2<f32>,4>(vec2<f32>(-1.,-1.),vec2<f32>(1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,1.));
     let uv=corners[i];
     var pos:vec3<f32>;
     let petal=ends.w==1. && params.x<0.08;

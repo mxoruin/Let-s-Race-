@@ -66,8 +66,11 @@ impl Batch {
             };
             normals.extend([n; 4]);
         }
-        self.mesh()
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, normals)
+        indexing::mesh(
+            self.mesh()
+                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, normals),
+            "road",
+        )
     }
     fn mesh(self) -> Mesh {
         let indices = if self.points.len() <= 65536 {
@@ -309,6 +312,7 @@ pub fn refresh(
             sky()
         }
         .mesh();
+        let scene = indexing::mesh(scene, if grid { "garage" } else { "sky" });
         // Bevy only auto-computes bounds for entities without an Aabb.
         // Replace the garage bounds before the next visibility pass.
         commands
@@ -685,5 +689,11 @@ fn vehicle_mesh(body: Batch, source_normals: Option<&Vec<[f32; 3]>>) -> Mesh {
         }
         mesh
     };
-    geometry.with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, lamp_coords)
+    let mesh = geometry.with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, lamp_coords);
+    // Imported models are indexed once by the GLB worker before damage.
+    if source_normals.is_some() {
+        mesh
+    } else {
+        indexing::mesh(mesh, "fallback")
+    }
 }
