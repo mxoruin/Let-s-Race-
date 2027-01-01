@@ -106,6 +106,10 @@ fn main() {
         .add_plugins(ExtractResourcePlugin::<MapReady>::default())
         .add_systems(PostUpdate, update_map_ready)
         .add_systems(
+            PostUpdate,
+            scenery::lod::select.before(bevy::render::view::VisibilitySystems::CheckVisibility),
+        )
+        .add_systems(
             Update,
             (
                 (follow, scenery::reflect_camera).chain(),

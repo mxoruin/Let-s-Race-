@@ -78,12 +78,25 @@ impl MeshData {
                     0.,
                 );
             }
-            Frame => {
+            Frame | FlatFrame => {
+                let mut rail = |x: f32, y: f32, w: f32, h: f32| {
+                    if k == Frame {
+                        self.block([x, y, 0.], [w, h, 1.], 1., 0.);
+                    } else {
+                        // Keep the five front faces at the original depth.
+                        self.quad(
+                            [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
+                                .map(|(i, j)| Vec3::new(x + i * w * 0.5, y + j * h * 0.5, 0.5)),
+                            1.,
+                            0.,
+                        );
+                    }
+                };
                 for x in [-0.48, 0., 0.48] {
-                    self.block([x, 0., 0.], [0.036, 1., 1.], 1., 0.);
+                    rail(x, 0., 0.036, 1.);
                 }
                 for y in [-0.48, 0.48] {
-                    self.block([0., y, 0.], [0.95, 0.04, 1.], 1., 0.);
+                    rail(0., y, 0.95, 0.04);
                 }
             }
             Balcony => {

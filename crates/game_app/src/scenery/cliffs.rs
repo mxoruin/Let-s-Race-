@@ -28,7 +28,7 @@ fn ridge(x: f32, y: f32, period: i32) -> f32 {
 const ROWS: usize = 25;
 
 // One ghost column on each end lets adjacent chunks use identical central differences.
-pub(super) fn mesh(index: i32, side: f32, detail: usize) -> Mesh {
+pub(super) fn mesh(index: i32, side: f32, detail: usize) -> [Mesh; 3] {
     let cols = if detail == 2 { 256 } else { 128 };
     let mut grid = Vec::with_capacity((cols + 3) * ROWS);
     let local = match index % 22 {
@@ -85,10 +85,39 @@ pub(super) fn mesh(index: i32, side: f32, detail: usize) -> Mesh {
             }
         }
     }
-    b.mesh()
+    let full = b
+        .mesh()
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, tangents)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+    // Keep full boundary columns shared between independently selected chunks.
+    let coarse = |step: usize| {
+        let mut faces = Vec::new();
+        for col in (0..cols).step_by(step) {
+            let left = if col == 0 { 1 } else { step };
+            let right = if col + step == cols { 1 } else { step };
+            let (mut l, mut r) = (0, 0);
+            while l < ROWS - 1 || r < ROWS - 1 {
+                let a = col * ROWS + l;
+                let d = (col + step) * ROWS + r;
+                let mut tri = if l < ROWS - 1 && (r == ROWS - 1 || l + left <= r + right) {
+                    l += left;
+                    [a, a + left, d]
+                } else {
+                    r += right;
+                    [a, d + right, d]
+                };
+                if side < 0. {
+                    tri.swap(1, 2);
+                }
+                faces.extend(tri.map(|v| v as u16));
+            }
+        }
+        lod::subset(&full, faces)
+    };
+    let mid = coarse(2);
+    let far = coarse(4);
+    [full, mid, far]
 }
 
 // Bake a seamless linear tangent-space map once. Thin valleys in the height

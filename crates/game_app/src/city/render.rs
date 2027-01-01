@@ -1,10 +1,11 @@
 use super::*;
 // The first kind supplies the shared mesh. Keep separate district lists
 // for visibility and preserve front-to-back order within each draw.
-const TEMPLATES: [&[Kind]; 9] = [
+const TEMPLATES: [&[Kind]; 10] = [
     &[Tower, Wire, Roof],
     &[Wall, Stripe, Window],
     &[Frame],
+    &[FlatFrame],
     &[Ledge],
     &[Balcony],
     &[Pipe],

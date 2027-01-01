@@ -1,6 +1,7 @@
 //! Shared vehicle, garage and streamed outdoor meshes.
 use super::*;
 mod instances;
+pub(crate) mod lod;
 pub(crate) use instances::Library;
 pub mod sakura;
 use crate::weather::{Layer, Surface};
@@ -94,7 +95,7 @@ pub struct Track;
 pub struct Chunk(i32, usize, u32);
 #[derive(Component)]
 pub(crate) struct Mounted(Entity, Entity, Option<Entity>);
-type Section = (Mesh, Option<Mesh>, Props, Props);
+type Section = (Mesh, Option<[Mesh; 3]>, Props, Props);
 fn section(index: i32, detail: usize, rails: &game_core::Rails) -> Section {
     let mut props = Props::default();
     let mut mounted = Props::default();
@@ -248,9 +249,12 @@ pub fn refresh(
             ));
             let cliff = if let Some(rock) = rock {
                 let id = previous_rock.unwrap_or_else(|| commands.spawn(ChildOf(entity)).id());
+                let bounds = rock[0].compute_aabb().unwrap();
+                let levels = lod::Levels::new(&mut meshes, rock, true);
                 commands.entity(id).insert((
-                    rock.compute_aabb().unwrap(),
-                    Mesh3d(meshes.add(rock)),
+                    bounds,
+                    Mesh3d(levels.full()),
+                    levels,
                     MeshMaterial3d(road_material.0.clone()),
                 ));
                 Some(id)

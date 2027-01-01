@@ -32,6 +32,7 @@ pub(crate) struct Library {
     pub(crate) radii: HashMap<AssetId<Mesh>, f32>,
     pub(super) tree: [Handle<sakura::Tree>; 2],
     handles: HashMap<Shape, (Handle<Mesh>, Aabb)>,
+    levels: HashMap<Shape, lod::Levels>,
     garage: Option<Entity>,
     slots: HashMap<Entity, Vec<(Entity, Shape)>>,
     free: Vec<Entity>,
@@ -71,10 +72,30 @@ impl Library {
             } else {
                 None
             };
-            let handle = meshes.add(mesh);
-            if let Some(r) = radius {
-                self.radii.insert(handle.id(), r);
-            }
+            let handle = if let Some(r) = radius {
+                let stream: &[u8] = match shape {
+                    Shape::Sakura => include_bytes!("../../sakura/tree.lod"),
+                    Shape::Oak(i) => [
+                        &include_bytes!("../../sakura/oak0.lod")[..],
+                        &include_bytes!("../../sakura/oak1.lod")[..],
+                        &include_bytes!("../../sakura/oak2.lod")[..],
+                    ][i],
+                    _ => unreachable!(),
+                };
+                let levels = lod::Levels::new(
+                    meshes,
+                    lod::trees(mesh, stream, shape == Shape::Sakura),
+                    false,
+                );
+                for id in levels.ids() {
+                    self.radii.insert(id, r);
+                }
+                let full = levels.full();
+                self.levels.insert(shape, levels);
+                full
+            } else {
+                meshes.add(mesh)
+            };
             (handle, bounds)
         })
     }
@@ -135,11 +156,12 @@ impl Library {
             let mut e = commands.entity(id);
             e.insert((Mesh3d(handle), transform, bounds, Visibility::Inherited));
             if matches!(shape, Shape::Sakura | Shape::Oak(_)) {
+                e.insert(self.levels[&shape].clone());
                 e.remove::<MeshMaterial3d<Surface>>().insert(MeshMaterial3d(
                     self.tree[usize::from(shape != Shape::Sakura)].clone(),
                 ));
             } else {
-                e.remove::<MeshMaterial3d<sakura::Tree>>()
+                e.remove::<(MeshMaterial3d<sakura::Tree>, lod::Levels)>()
                     .insert(MeshMaterial3d(material.clone()));
             }
             if garage {

@@ -111,7 +111,7 @@ pub fn prefetch(
                     .flatten()
                     .map(|(road, rock, trees, posts)| {
                         let geometry = std::iter::once(road)
-                            .chain(rock.iter())
+                            .chain(rock.iter().flatten())
                             .map(|m| {
                                 m.count_vertices() * m.get_vertex_size() as usize
                                     + m.indices().map_or(0, |i| {

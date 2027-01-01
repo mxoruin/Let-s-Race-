@@ -23,9 +23,11 @@ enum Kind {
     Wire,
     Roof,
     Stripe,
+    FlatFrame,
 }
-const KINDS: [Kind; 13] = [
+const KINDS: [Kind; 14] = [
     Tower, Wall, Window, Frame, Ledge, Balcony, Pipe, Door, Sign, Lamp, Wire, Roof, Stripe,
+    FlatFrame,
 ];
 type Record = [f32; 16];
 #[derive(Default)]
@@ -186,7 +188,7 @@ impl Plot {
             w,
             h + 0.8,
             d,
-            if medium { stone } else { 0x535e70 },
+            if layer < 2 { stone } else { 0x535e70 },
             0.,
         );
         if !medium {
@@ -204,7 +206,7 @@ impl Plot {
             steel,
             0.,
         );
-        if !full {
+        if !full && layer != 0 {
             for i in 0..floors {
                 part(
                     Stripe,
@@ -251,7 +253,7 @@ impl Plot {
                     if lit { 0.85 } else { 0. },
                 );
                 part(
-                    Frame,
+                    if full { Frame } else { FlatFrame },
                     x,
                     y + 1.64,
                     z + 0.235,
@@ -261,7 +263,7 @@ impl Plot {
                     steel,
                     0.,
                 );
-                if i % 2 == 0 && j % 3 == 1 {
+                if full && i % 2 == 0 && j % 3 == 1 {
                     part(
                         Balcony,
                         x,
@@ -414,8 +416,8 @@ fn preload() -> Vec<Arc<CityWindow>> {
                 for offset in -2..=12 {
                     let district = &areas[(a + offset).rem_euclid(AREAS) as usize];
                     let lod = match offset {
-                        ..=4 => 0,
-                        5..=8 => 1,
+                        ..=2 => 0,
+                        3..=8 => 1,
                         _ => 2,
                     };
                     ids.extend(district[lod][k].clone());
