@@ -69,7 +69,7 @@ impl Ahead {
         let (road, posts) = if damaged {
             let mut props = Props::default();
             (
-                circuit(detail, index, rails, None, &mut props).mesh(),
+                circuit(detail, index, rails, None, &mut props).circuit_mesh(),
                 props,
             )
         } else {

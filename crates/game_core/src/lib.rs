@@ -9,6 +9,30 @@ pub const CHUNKS: i32 = 66;
 pub const CHUNK: f32 = 128.;
 pub const LENGTH: f32 = CHUNKS as f32 * CHUNK;
 const N: usize = LENGTH as usize / 2;
+pub const PETAL_WINDOW: usize = 40;
+pub const MAX_PETAL_STATIONS: usize = 9;
+/// Return an unwrapped sample for distance and a wrapped index for planting.
+pub fn petal_window(m: f32) -> impl Iterator<Item = (i32, i32)> {
+    let first = (m / 4.).floor() as i32 - 5;
+    (first..first + PETAL_WINDOW as i32).map(|raw| (raw, raw.rem_euclid((LENGTH / 4.) as i32)))
+}
+
+#[test]
+fn petals_follow_plantings_across_laps_and_fit_buffer() {
+    let indices = |m| {
+        petal_window(m)
+            .map(|(_, i)| i)
+            .filter(|i| i % 5 == 2)
+            .collect::<Vec<_>>()
+    };
+    for step in -5..(LENGTH / 4.) as i32 {
+        let m = step as f32 * 4.;
+        let stations = indices(m);
+        assert!(stations.len() <= MAX_PETAL_STATIONS);
+        assert_eq!(stations, indices(m + LENGTH));
+    }
+    assert!(indices(LENGTH - 4.).contains(&2));
+}
 pub fn window(m: f32) -> [i32; 7] {
     let current = (m / CHUNK).floor() as i32;
     std::array::from_fn(|i| (current + i as i32 - 2).rem_euclid(CHUNKS))

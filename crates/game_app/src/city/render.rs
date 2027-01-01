@@ -24,6 +24,7 @@ use std::{
     ops::Range,
     sync::atomic::{AtomicBool, Ordering},
 };
+pub(super) static READY: AtomicBool = AtomicBool::new(false);
 const SHADER: Handle<Shader> = weak_handle!("03dc6e97-5242-45c1-8c14-338304ec5379");
 pub(super) fn install(app: &mut App) {
     load_internal_asset!(app, SHADER, "city.wgsl", Shader::from_wgsl);
@@ -48,6 +49,8 @@ struct CityGpu {
     source: Option<Arc<Batches>>,
     staging: Vec<Record>,
     visible: Vec<bool>,
+    bounds: Vec<Sphere>,
+    ends: [u32; KINDS.len()],
     previous_clip: Option<Mat4>,
 }
 fn stream_layout(start: u32, count: u32, step_mode: VertexStepMode) -> VertexBufferLayout {
@@ -215,6 +218,8 @@ impl CityGpu {
             source: None,
             staging: vec![],
             visible: vec![],
+            bounds: vec![],
+            ends: [0; KINDS.len()],
             previous_clip: None,
         }
     }
@@ -226,6 +231,7 @@ fn prepare_gpu(
     gpu: Option<ResMut<CityGpu>>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
+    fx: Option<Res<tyre_fx::Spray>>,
     cache: Res<PipelineCache>,
     finishes: Option<Res<crate::weather::FinishMaps>>,
     images: Res<bevy::render::render_asset::RenderAssets<bevy::render::texture::GpuImage>>,
@@ -251,6 +257,13 @@ fn prepare_gpu(
         .unwrap_or_else(|| view.clip_from_view * view.world_from_view.compute_matrix().inverse());
     let gpu = &mut *gpu;
     let new_area = !gpu.source.as_ref().is_some_and(|s| Arc::ptr_eq(s, batch));
+    if let Some(fx) = fx.filter(|f| f.count > 0 && (new_area || f.is_changed())) {
+        queue.write_buffer(
+            &gpu.tyre_buffer,
+            0,
+            bytemuck::cast_slice(&fx.data[..fx.count]),
+        );
+    }
     if !new_area && gpu.previous_clip == Some(clip) {
         return;
     }
@@ -263,68 +276,91 @@ fn prepare_gpu(
     // Reject only fully offscreen templates. Lamp origins sit at their foot.
     let frustum = Frustum::from_clip_from_world(&clip);
     if new_area {
-        gpu.visible
-            .resize(batch.0.iter().map(Vec::len).sum(), false);
+        gpu.bounds.clear();
+        for (kind, items) in KINDS.iter().zip(&batch.0) {
+            gpu.bounds.extend(items.iter().map(|item| Sphere {
+                center: Vec3::from_slice(item).into(),
+                radius: if *kind == Lamp {
+                    9.
+                } else {
+                    Vec3::from_slice(&item[4..]).length() * 0.6 + 0.05
+                },
+            }));
+        }
+        gpu.visible.resize(gpu.bounds.len(), false);
+        gpu.staging.resize(gpu.bounds.len(), [0.; 16]);
         gpu.source = Some(batch.clone());
     }
-    let mut changed = new_area;
-    let mut flags = gpu.visible.iter_mut();
-    for (kind, items) in KINDS.iter().zip(&batch.0) {
-        for item in items {
-            let radius = if *kind == Lamp {
-                9.
-            } else {
-                Vec3::from_slice(&item[4..]).length() * 0.6 + 0.05
-            };
-            let visible = frustum.intersects_sphere(
-                &Sphere {
-                    center: Vec3::from_slice(item).into(),
-                    radius,
-                },
-                false,
-            );
-            let flag = flags.next().unwrap();
-            changed |= visible != *flag;
-            *flag = visible;
-        }
-    }
-    if !changed {
-        return;
-    }
+    // Reserve a fixed range per template for this district. Losing one
+    // window no longer shifts every subsequent template on the GPU.
+    let mut spans = [const { 0usize..0usize }; KINDS.len()];
+    let mut used = 0;
+    let mut start = 0;
     gpu.draws.clear();
-    gpu.staging.clear();
-    let mut flags = gpu.visible.iter();
-    for (mesh, items) in gpu.ranges.iter().zip(&batch.0) {
-        let start = gpu.staging.len() as u32;
-        for item in items {
-            if *flags.next().unwrap() {
-                gpu.staging.push(*item);
+    for (k, items) in batch.0.iter().enumerate() {
+        let next = start + items.len();
+        let mut changed = new_area;
+        for i in start..next {
+            let visible = frustum.intersects_sphere(&gpu.bounds[i], false);
+            changed |= visible != gpu.visible[i];
+            gpu.visible[i] = visible;
+        }
+        if changed {
+            let mut dirty = next..0;
+            let mut end = start;
+            for (item, &show) in items.iter().zip(&gpu.visible[start..next]) {
+                if show {
+                    if new_area || end >= gpu.ends[k] as usize || gpu.staging[end] != *item {
+                        gpu.staging[end] = *item;
+                        dirty.start = dirty.start.min(end);
+                        dirty.end = end + 1;
+                    }
+                    end += 1;
+                }
+            }
+            gpu.ends[k] = end as u32;
+            if !dirty.is_empty() {
+                // One write for initial loading. During movement coalesce
+                // nearby edits, but don't resend large unchanged groups.
+                if used > 0 && (new_area || dirty.start <= spans[used - 1].end + 64) {
+                    spans[used - 1].end = dirty.end;
+                } else {
+                    spans[used] = dirty;
+                    used += 1;
+                }
             }
         }
-        let end = gpu.staging.len() as u32;
-        if end > start {
-            gpu.draws.push((mesh.clone(), start..end));
+        if gpu.ends[k] > start as u32 {
+            gpu.draws
+                .push((gpu.ranges[k].clone(), start as u32..gpu.ends[k]));
         }
+        start = next;
     }
     // Projecting frames, ledges and glass mask expensive wall shading.
     gpu.draws.reverse();
-    if gpu.staging.is_empty() {
+    if used == 0 {
         return;
     }
-    let bytes = bytemuck::cast_slice(&gpu.staging);
+    let size = std::mem::size_of::<Record>();
     if gpu
         .instances
         .as_ref()
-        .is_none_or(|b| b.size() < bytes.len() as u64)
+        .is_none_or(|b| b.size() < (gpu.staging.len() * size) as u64)
     {
         gpu.instances = Some(device.create_buffer(&BufferDescriptor {
             label: Some("city instances"),
-            size: bytes.len().next_power_of_two() as u64,
+            size: (gpu.staging.len() * size).next_power_of_two() as u64,
             usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }));
     }
-    queue.write_buffer(gpu.instances.as_ref().unwrap(), 0, bytes);
+    for dirty in spans.into_iter().take(used) {
+        queue.write_buffer(
+            gpu.instances.as_ref().unwrap(),
+            (dirty.start * size) as u64,
+            bytemuck::cast_slice(&gpu.staging[dirty]),
+        );
+    }
     if new_area {
         gpu.stats.store(true, Ordering::Relaxed);
     }
@@ -377,14 +413,13 @@ impl RenderCommand<Opaque3d> for DrawCity {
     type Param = (
         SRes<CityGpu>,
         SRes<PipelineCache>,
-        SRes<RenderQueue>,
         Option<SRes<tyre_fx::Spray>>,
     );
     fn render<'w>(
         _: &Opaque3d,
         _: ROQueryItem<'w, Self::ViewQuery>,
         _: Option<ROQueryItem<'w, Self::ItemQuery>>,
-        (gpu, cache, queue, fx): SystemParamItem<'w, '_, Self::Param>,
+        (gpu, cache, fx): SystemParamItem<'w, '_, Self::Param>,
         pass: &mut TrackedRenderPass<'w>,
     ) -> RenderCommandResult {
         let gpu = gpu.into_inner();
@@ -396,6 +431,7 @@ impl RenderCommand<Opaque3d> for DrawCity {
             return RenderCommandResult::Skip;
         }
         pass.set_render_pipeline(pipeline);
+        READY.store(true, Ordering::Release);
         pass.set_bind_group(0, &gpu.bind, &[]);
         pass.set_vertex_buffer(0, gpu.vertices.slice(..));
         pass.set_vertex_buffer(1, gpu.instances.as_ref().unwrap().slice(..));
@@ -409,11 +445,6 @@ impl RenderCommand<Opaque3d> for DrawCity {
         }
         if let Some(fx) = fx.filter(|fx| fx.count > 0) {
             if let Some(trails) = cache.get_render_pipeline(gpu.tyre_pipeline) {
-                queue.write_buffer(
-                    &gpu.tyre_buffer,
-                    0,
-                    bytemuck::cast_slice(&fx.data[..fx.count]),
-                );
                 pass.set_render_pipeline(trails);
                 pass.set_bind_group(0, &gpu.bind, &[]);
                 pass.set_vertex_buffer(0, gpu.tyre_buffer.slice(..));

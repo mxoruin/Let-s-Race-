@@ -1,4 +1,5 @@
 //! Seeded, road-relative city. Shared GPU templates, one instance stream per part.
+mod occlusion;
 mod render;
 mod shapes;
 use super::*;
@@ -37,6 +38,10 @@ impl Plugin for Avenue {
         app.init_resource::<VisibleCity>()
             .add_plugins(ExtractResourcePlugin::<VisibleCity>::default())
             .add_systems(Startup, prepare)
+            .add_systems(
+                PostUpdate,
+                occlusion::cull.after(bevy::render::view::VisibilitySystems::CheckVisibility),
+            )
             .add_systems(Update, stream);
         app.init_resource::<tyre_fx::Spray>()
             .add_plugins(ExtractResourcePlugin::<tyre_fx::Spray>::default())

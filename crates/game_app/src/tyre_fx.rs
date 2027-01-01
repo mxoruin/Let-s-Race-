@@ -3,7 +3,14 @@ use super::*;
 use bevy::render::extract_resource::ExtractResource;
 const TICKS: usize = 40;
 const PETALS: usize = 24;
-pub const CAP: usize = TICKS * 4 + 8 * 2 * PETALS;
+use game_core::{MAX_PETAL_STATIONS, PETAL_WINDOW as WINDOW};
+// At most eight stations plus one across the lap seam.
+pub const CAP: usize = TICKS * 4 + MAX_PETAL_STATIONS * 2 * PETALS;
+#[derive(Default)]
+pub(super) struct Station {
+    index: Option<i32>,
+    settled: [[[f32; 8]; PETALS]; 2],
+}
 #[derive(Clone, Copy, Default)]
 struct Contact {
     points: [Vec2; 2],
@@ -66,7 +73,8 @@ pub(super) fn collect(
     s: Res<Session>,
     options: Res<settings::Options>,
     mut fx: ResMut<Spray>,
-    mut last: Local<Option<f32>>,
+    mut last: Local<Option<(f32, usize)>>,
+    mut cache: Local<Vec<Station>>,
 ) {
     if !matches!(s.phase, Phase::Driving | Phase::Paused) || s.car.seconds < 0.025 {
         *last = None;
@@ -75,10 +83,10 @@ pub(super) fn collect(
         }
         return;
     }
-    if *last == Some(s.car.seconds) {
+    if *last == Some((s.car.seconds, options.detail)) {
         return;
     }
-    *last = Some(s.car.seconds);
+    *last = Some((s.car.seconds, options.detail));
     let tracks = &s.tracks;
     let mut count = 0;
     for i in 1..TICKS {
@@ -122,22 +130,32 @@ pub(super) fn collect(
             }
         }
     }
-    // Two verges, eight nearby planting stations. Stable seeds keep fallen
-    // petals fixed on the road across streaming and camera changes.
-    let first = (s.car.meters / 20.).floor() as i32 - 1;
-    for station in first..first + 8 {
-        let i = (station * 5 + 2).rem_euclid((LENGTH / 4.) as i32);
+    // Wrap before applying the planting cadence. A lap isn't a multiple of 20m.
+    cache.resize_with(WINDOW, Station::default);
+    for (raw, i) in game_core::petal_window(s.car.meters) {
         if !scenery::planting(i, options.detail) || (i / 18) % 3 == 1 {
             continue;
         }
         let m = i as f32 * 4.;
-        let distance = (station * 20 + 8) as f32 - s.car.meters;
+        let distance = raw as f32 * 4. - s.car.meters;
+        if distance >= 124. {
+            continue;
+        }
+        let slot = &mut cache[raw.rem_euclid(WINDOW as i32) as usize];
+        let cached = slot.index == Some(i);
+        slot.index = Some(i);
         let fade = ((124. - distance) / 30.).clamp(0., 1.);
-        for side in [-1., 1.] {
+        for (bank, side) in [-1., 1.].into_iter().enumerate() {
             if scenery::cliffs::side(i / 32) == Some(side) {
                 continue;
             }
             for j in 0..PETALS {
+                if j >= 9 && cached {
+                    fx.data[count] = slot.settled[bank][j];
+                    fx.data[count][6] = fade * 0.9;
+                    count += 1;
+                    continue;
+                }
                 let seed = (i * 41 + j as i32 * 97).rem_euclid(997) as f32 + side * 7.;
                 let angle = seed * 2.39996;
                 let (sn, cs) = angle.sin_cos();
@@ -172,6 +190,9 @@ pub(super) fn collect(
                     alpha * fade * 0.9,
                     sn,
                 ];
+                if !air {
+                    slot.settled[bank][j] = fx.data[count];
+                }
                 count += 1;
             }
         }

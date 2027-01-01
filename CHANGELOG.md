@@ -1,3 +1,9 @@
+## 0.1.48 • City visibility and streaming
+
+- Cache city bounds and fallen petals, update changed instance ranges and skip trees fully hidden by solid buildings in the camera view.
+- Preserve road shader coordinates on damaged chunk reloads and keep petals aligned across laps. Phone FPS remains unverified.
+- Connected preview with an extractable asset credential. Downloaded cars are for non-commercial use only.
+
 ## 0.1.47 • Sakura avenues
 
 - Replace procedural trees with instanced Sakura by Jogoss and three oak variants by DJMaesen, CC BY 4.0. Add windblown and settled petals, tyre wear and gritty road edges.
