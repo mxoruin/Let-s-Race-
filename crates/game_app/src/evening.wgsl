@@ -29,6 +29,12 @@ struct SceneState { lamps:vec4<f32>, visual:vec4<f32> }
 @group(2) @binding(20) var planar:texture_2d<f32>;
 @group(2) @binding(21) var water_sampler:sampler;
 
+fn car_paint(base:vec3<f32>)->vec3<f32> {
+    if road_ambient.w<0.5 { return base*vec3<f32>(0.82,0.84,1.0); }
+    if road_ambient.w<1.5 { return base*vec3<f32>(0.90,0.045,0.012); }
+    return base*vec3<f32>(0.86,0.93,1.0);
+}
+
 // The mirror basis keeps screen X and reverses Y. A ray hitting y=0
 // has identical perspective depth in the two cameras.
 fn water(pixel:vec2<f32>,n:vec3<f32>,dir:vec3<f32>,rough:f32,pool:f32)->vec3<f32>{
@@ -262,7 +268,7 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         let base=textureSampleGrad(maps,filtering,slabUV,layer,du*scale,dv*scale);
         let detail=textureSampleGrad(maps,filtering,slabUV,layer+1,du*scale,dv*scale);
         let n=relief(normal,axis,detail.xy);
-        let paint=min(in.color.rgb*base.rgb*select(1.45,3.4,slab),vec3<f32>(0.8));
+        let paint=min(select(in.color.rgb,car_paint(in.color.rgb),in.color.a>1.3 && in.color.a<1.5)*base.rgb*select(1.45,3.4,slab),vec3<f32>(0.8));
         let gloss=environment(reflect(dir,n),detail.z)*(1.-detail.z)*0.065;
         indirect=paint*fill*detail.a*(0.91+0.14*stain);
         return vec4<f32>(paint*light*detail.a*(0.91+0.14*stain)+gloss,1.);
@@ -270,6 +276,13 @@ fn shade(in:VertexOutput) -> vec4<f32> {
     let reflectionView=view.world_position.y<0.;
     var terrain=false;
     var color=in.color.rgb;
+#ifdef CAR_BODY
+    // Imported body panels carry a dedicated vertex marker. Paint is a
+    // per-material value, so changing paint never rebuilds the GLB mesh.
+    if in.color.a>1.3 && in.color.a<1.5 {
+        color=car_paint(in.color.rgb);
+    }
+#endif
 #ifdef BACKDROP
     if in.color.a<0.25 {
         let sky=textureSampleLevel(panorama,panorama_sampler,oct_uv(dir),0.).rgb;

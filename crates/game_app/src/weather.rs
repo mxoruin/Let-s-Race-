@@ -131,7 +131,8 @@ pub fn finishes() -> Image {
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(Layer)]
 pub struct Surface {
-    pub layer: Layer,
+    pub layer: Kind,
+    pub paint: Paint,
     #[uniform(0)]
     pub outdoors: f32,
     #[texture(1)]
@@ -170,21 +171,35 @@ pub struct Surface {
     pub reflection: Handle<Image>,
 }
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
-pub enum Layer {
+pub enum Kind {
     Backdrop,
     Vehicle,
     Course,
 }
+#[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
+pub enum Paint {
+    Pearl,
+    Red,
+    Ice,
+}
+#[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
+pub struct Layer {
+    kind: Kind,
+    paint: Paint,
+}
 impl From<&Surface> for Layer {
     fn from(surface: &Surface) -> Self {
-        surface.layer
+        Layer {
+            kind: surface.layer,
+            paint: surface.paint,
+        }
     }
 }
 impl Material for Surface {
     fn alpha_mode(&self) -> AlphaMode {
         // Bevy draws the mask phase after opaque geometry in the same pass.
         // No discard in the shader, so hidden clouds can fail early depth.
-        if self.layer == Layer::Backdrop {
+        if self.layer == Kind::Backdrop {
             AlphaMode::Mask(0.)
         } else {
             AlphaMode::Opaque
@@ -205,13 +220,21 @@ impl Material for Surface {
         if let Some(fragment) = &mut descriptor.fragment {
             crate::depth::targets(fragment);
             let layer = match key.bind_group_data {
-                Layer::Backdrop => "BACKDROP",
-                Layer::Vehicle => "CAR_BODY",
-                Layer::Course => "COURSE_SURFACE",
+                Layer {
+                    kind: Kind::Backdrop,
+                    ..
+                } => "BACKDROP",
+                Layer {
+                    kind: Kind::Vehicle,
+                    ..
+                } => "CAR_BODY",
+                Layer {
+                    kind: Kind::Course, ..
+                } => "COURSE_SURFACE",
             };
             descriptor.vertex.shader_defs.push(layer.into());
             fragment.shader_defs.push(layer.into());
-            if key.bind_group_data == Layer::Course
+            if key.bind_group_data.kind == Kind::Course
                 && layout.0.contains(Mesh::ATTRIBUTE_UV_0)
                 && !layout.0.contains(Mesh::ATTRIBUTE_TANGENT)
             {

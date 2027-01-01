@@ -4,10 +4,12 @@ mod instances;
 pub(crate) mod lod;
 pub(crate) use instances::Library;
 pub mod sakura;
-use crate::weather::{Layer, Surface};
+use crate::weather::Surface;
 use instances::{Props, Shape};
 #[derive(Resource)]
 pub struct RoadMaterial(Handle<Surface>, Handle<Surface>, [Handle<sakura::Tree>; 2]);
+#[derive(Resource, Default)]
+pub(crate) struct CarMaterials([Handle<Surface>; 3]);
 use bevy::render::mesh::MeshAabb;
 use bevy::render::{
     mesh::Indices, render_asset::RenderAssetUsages, render_resource::PrimitiveTopology,
@@ -116,26 +118,31 @@ pub use cache::{prefetch, Ahead};
 pub fn refresh(
     chunks: Query<(Entity, &Chunk, &Mounted)>,
     mut library: ResMut<Library>,
-    mut backdrop: Single<&mut Transform, With<Track>>,
+    mut track: Single<(Entity, &mut Mesh3d, &mut Transform), With<Track>>,
     mut commands: Commands,
     options: Res<settings::Options>,
     s: Res<Session>,
-    mut car: Single<&mut Mesh3d, (With<Vehicle>, Without<Track>)>,
+    mut car: Single<(&mut Mesh3d, &mut MeshMaterial3d<Surface>), (With<Vehicle>, Without<Track>)>,
     fleet: Res<crate::fleet::Fleet>,
+    car_mats: Res<CarMaterials>,
     mut paint: Local<(usize, usize, [f32; 4], bool, bool)>,
-    mut track_mesh: Single<(Entity, &mut Mesh3d), With<Track>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut previous: Local<Option<(bool, usize)>>,
     mut surfaces: ResMut<Assets<Surface>>,
     mut ahead: ResMut<Ahead>,
     road_material: Res<RoadMaterial>,
-    layers: Query<&MeshMaterial3d<Surface>, Or<(With<Track>, With<Vehicle>)>>,
+    layers: Query<&MeshMaterial3d<Surface>, With<Track>>,
 ) {
     if library.tree != road_material.2 {
         library.tree = road_material.2.clone();
     }
     let race = s.phase != Phase::Grid;
-    if !s.preparing && *paint != (s.model, s.paint, s.car.dents, s.imported, race) {
+    let same_geometry = paint.0 == s.model
+        && (s.imported || paint.1 == s.paint)
+        && paint.2 == s.car.dents
+        && paint.3 == s.imported
+        && paint.4 == race;
+    if !s.preparing && !same_geometry {
         let mut source_normals = None;
         let mut body = if let Some(model) = &fleet.active {
             let model = if race {
@@ -145,15 +152,8 @@ pub fn refresh(
             };
             source_normals = Some(&model.normals);
             let mut colors = model.colors.clone();
-            if s.paint != 0 {
-                let [r, g, b] = if s.paint == 1 {
-                    [0.9, 0.045, 0.012]
-                } else {
-                    [0.86, 0.93, 1.]
-                };
-                for &(i, l) in &model.paint {
-                    colors[i] = [r * l, g * l, b * l, if s.paint == 1 { 4. } else { 2. }];
-                }
+            for &(i, light) in &model.paint {
+                colors[i] = [light, light, light, 1.4];
             }
             Batch {
                 points: model.points.clone(),
@@ -181,8 +181,12 @@ pub fn refresh(
                 *c = *c * (1. - crush) + crush * 0.25;
             }
         }
-        car.0 = meshes.add(vehicle_mesh(body, source_normals));
-        *paint = (s.model, s.paint, s.car.dents, s.imported, race);
+        car.0 .0 = meshes.add(vehicle_mesh(body, source_normals));
+        *paint = (s.model, paint.1, s.car.dents, s.imported, race);
+    }
+    if !s.preparing && paint.1 != s.paint {
+        car.1 .0 = car_mats.0[s.paint].clone();
+        paint.1 = s.paint;
     }
     let grid = s.phase == Phase::Grid;
     // Keep the last complete view while a settings change prepares the new map.
@@ -232,10 +236,10 @@ pub fn refresh(
         }
     }
     if grid {
-        backdrop.translation = Vec3::ZERO;
+        track.2.translation = Vec3::ZERO;
     } else {
         let (x, z, _) = course(s.car.meters, 0.);
-        backdrop.translation = Vec3::new(x, 0., z);
+        track.2.translation = Vec3::new(x, 0., z);
         for (index, ready) in wanted.into_iter().zip(loaded) {
             if ready {
                 continue;
@@ -287,7 +291,7 @@ pub fn refresh(
         }
     }
     if *previous != Some((grid, options.detail)) {
-        let (track, mesh) = &mut *track_mesh;
+        let (track_entity, mesh, _) = &mut *track;
         for layer in &layers {
             let handle = &layer.0;
             let Some(surface) = surfaces.get_mut(handle) else {
@@ -304,7 +308,7 @@ pub fn refresh(
                 &mut meshes,
                 props,
                 &road_material.1,
-                *track,
+                *track_entity,
                 true,
             );
             floor
@@ -316,7 +320,7 @@ pub fn refresh(
         // Bevy only auto-computes bounds for entities without an Aabb.
         // Replace the garage bounds before the next visibility pass.
         commands
-            .entity(*track)
+            .entity(*track_entity)
             .insert(scene.compute_aabb().expect("scene has vertices"));
         mesh.0 = meshes.add(scene);
         *previous = Some((grid, options.detail));
@@ -551,6 +555,7 @@ pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<Surface>>,
+    mut car_mats: ResMut<CarMaterials>,
     mut trees: ResMut<Assets<sakura::Tree>>,
     mut images: ResMut<Assets<Image>>,
 ) {
@@ -588,7 +593,8 @@ pub fn setup(
     let paint = mats.add(Surface {
         reflection,
         finishes,
-        layer: Layer::Vehicle,
+        layer: weather::Kind::Vehicle,
+        paint: weather::Paint::Pearl,
         outdoors: 0.,
         cracks: images.add(cliffs::normal_map()),
         environment: images.add(environment::atlas()),
@@ -610,13 +616,28 @@ pub fn setup(
     });
     commands.insert_resource(beams);
     let base = mats.get(&paint).unwrap().clone();
+
+    car_mats.0 = [
+        (weather::Paint::Pearl, 0.),
+        (weather::Paint::Red, 1.),
+        (weather::Paint::Ice, 2.),
+    ]
+    .map(|(paint, variant)| {
+        mats.add(Surface {
+            paint,
+            road_ambient: base.road_ambient.with_w(variant),
+            ..base.clone()
+        })
+    });
     let road = mats.add(Surface {
         outdoors: 1.,
-        layer: Layer::Course,
+        layer: weather::Kind::Course,
+        paint: base.paint,
         ..base.clone()
     });
     let backdrop = mats.add(Surface {
-        layer: Layer::Backdrop,
+        layer: weather::Kind::Backdrop,
+        paint: base.paint,
         ..base
     });
     commands.insert_resource(RoadMaterial(

@@ -103,6 +103,7 @@ fn main() {
         .add_systems(PreUpdate, (settings::resize, settings::sync).chain())
         .init_resource::<fleet::Fleet>()
         .init_resource::<scenery::Ahead>()
+        .init_resource::<scenery::CarMaterials>()
         .init_resource::<MapReady>()
         .add_plugins(ExtractResourcePlugin::<MapReady>::default())
         .add_systems(PostUpdate, update_map_ready)
@@ -110,13 +111,10 @@ fn main() {
             PostUpdate,
             scenery::lod::select.before(bevy::render::view::VisibilitySystems::CheckVisibility),
         )
-        .add_systems(
-            Update,
-            (
-                (follow, scenery::reflect_camera).chain(),
-                (fleet::load, scenery::prefetch, scenery::refresh).chain(),
-            ),
-        )
+        .add_systems(Update, (follow, scenery::reflect_camera).chain())
+        .add_systems(Update, fleet::load)
+        .add_systems(Update, scenery::prefetch)
+        .add_systems(Update, scenery::refresh)
         .add_systems(First, settings::pace.before(bevy::time::TimeSystem))
         .add_systems(Last, audio::update);
     app.add_plugins(performance::FrameReport);
