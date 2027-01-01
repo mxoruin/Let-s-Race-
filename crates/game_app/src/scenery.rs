@@ -319,7 +319,7 @@ pub fn refresh(
     }
 }
 pub(crate) mod cliffs;
-mod environment;
+pub(crate) mod environment;
 mod garage;
 fn sky() -> Batch {
     let mut b = Batch::default();

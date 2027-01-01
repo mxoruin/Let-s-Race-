@@ -5,12 +5,15 @@ struct Params {
     view: mat4x4<f32>,
     proj: vec4<f32>,
     car: vec4<f32>,
+    sun: vec4<f32>,
+    tint: vec4<f32>,
 }
 @group(0) @binding(0) var depthTex:texture_depth_2d;
 @group(0) @binding(1) var normals:texture_2d<f32>;
 @group(0) @binding(2) var<uniform> camera:Params;
 @group(0) @binding(3) var ao:texture_2d<f32>;
 @group(0) @binding(4) var sky:texture_2d<f32>;
+@group(0) @binding(5) var effects:texture_2d<u32>;
 fn normalAt(oct:vec2<f32>)->vec3<f32>{
     let xy=oct*2.-1.;
     let z=1.-abs(xy.x)-abs(xy.y);
@@ -97,7 +100,20 @@ fn weight(c:Centre,d:vec2<f32>,z:f32,n:vec3<f32>)->f32{
     let dz=abs(c.plane*(z-c.z)+dot(c.slope,d)*z);
     return max(0.,1.-dz*c.limit)*smoothstep(0.68,0.97,dot(c.n,n))/(1.+dot(d,d)*0.32);
 }
-@fragment fn reconstruct(@builtin(position) pixel:vec4<f32>)->@location(0) vec4<f32>{
+// One pair of optical depths and one sun lobe per 2x2 block. Correct
+// density for the four depths already fetched for AO. At silhouettes
+// replace the affected lanes with an independent optical integral.
+fn densities(r:vec4<f32>,start:f32,k:f32)->vec4<u32>{
+    let x=max(r-start,vec4<f32>(0.));
+    let delta=x-x.x;
+    let t=exp(-k*x.x);
+    var f=1.-t*(1.-k*delta);
+    if any(abs(delta)>vec4<f32>(2.)){
+        f=1.-exp(-k*x);
+    }
+    return vec4<u32>(round(saturate(f)*511.));
+}
+@fragment fn reconstruct(@builtin(position) pixel:vec4<f32>)->@location(0) vec4<u32>{
     let q=vec2<i32>(pixel.xy);
     let p=q*2;
     let end=vec2<i32>(textureDimensions(depthTex))-1;
@@ -106,7 +122,14 @@ fn weight(c:Centre,d:vec2<f32>,z:f32,n:vec3<f32>)->f32{
     let c=centre(min(end,p+vec2<i32>(0,1)));
     let d=centre(min(end,p+vec2<i32>(1,1)));
     let enabled=vec4<f32>(a.limit,b.limit,c.limit,d.limit)>vec4<f32>(0.);
-    if !any(enabled) {return vec4<f32>(0.);}
+    let direction=ray(p)+vec3<f32>(0.5,-0.5,0.)/camera.proj.w;
+    let r=vec4<f32>(a.z,b.z,c.z,d.z)*length(direction);
+    let glow=exp(-1.5*distance(normalize(direction),camera.sun.xyz));
+    // 8 bits AO, 9 each for terrain and city, 6 for sqrt(sun).
+    let fog=(densities(r,9.,0.008)<<vec4<u32>(8u)) |
+            (densities(r,18.,0.0055)<<vec4<u32>(17u)) |
+            vec4<u32>(u32(round(glow*63.))<<26u);
+    if !any(enabled) {return fog;}
     let extent=vec2<i32>(textureDimensions(ao))-1;
     var sum=vec4<f32>(0.);
     var total=vec4<f32>(0.);
@@ -124,22 +147,39 @@ fn weight(c:Centre,d:vec2<f32>,z:f32,n:vec3<f32>)->f32{
             total+=w;
         }
     }
-    return select(vec4<f32>(0.),sum/max(total,vec4<f32>(0.001)),enabled);
+    let occ=select(vec4<f32>(0.),sum/max(total,vec4<f32>(0.001)),enabled);
+    return fog | vec4<u32>(round(occ*255.));
 }
-fn obscurance(p:vec2<i32>,contact:f32)->f32{
-    let block=textureLoad(ao,p/2,0);
-    return contact+(1.-contact)*block[(p.x&1)+2*(p.y&1)];
+fn sampleEffects(p:vec2<i32>)->u32{
+    return textureLoad(effects,p/2,0)[(p.x&1)+2*(p.y&1)];
 }
-fn ambient_loss(p:vec2<i32>)->vec3<f32>{
+fn obscurance(bits:u32,contact:f32)->f32{
+    let shadow=select(contact,0.,contact>232.5/255.);
+    return shadow+(1.-shadow)*f32(bits&255u)/255.;
+}
+// Both output paths use scene*(1-alpha)+rgb in linear light.
+fn atmosphere(p:vec2<i32>)->vec4<f32>{
     let s=textureLoad(sky,p,0);
-    if all(s.rgb==vec3<f32>(0.)){return vec3<f32>(0.);}
-    return s.rgb*obscurance(p,s.a);
+    let bits=sampleEffects(p);
+    let loss=s.rgb*obscurance(bits,s.a);
+    let code=round(s.a*255.);
+    if code<233. {return vec4<f32>(-loss,0.);}
+    let city=code==255.;
+    let amount=f32((bits>>select(8u,17u,city))&511u)/511.;
+    let glow=f32(bits>>26u)/63.;
+    var color=mix(vec3<f32>(0.19,0.20,0.26),camera.tint.rgb*0.62,glow*glow);
+    if code>=254. {
+        color=select(vec3<f32>(0.29,0.245,0.28),vec3<f32>(0.39,0.33,0.31),city);
+    }else{
+        color=mix(color,vec3<f32>(0.82,0.84,0.91),(code-233.)/125.);
+    }
+    return vec4<f32>(mix(-loss,color,amount),amount);
 }
 @fragment fn resolve(@builtin(position) pixel:vec4<f32>)->@location(0) vec4<f32>{
-    return vec4<f32>(ambient_loss(vec2<i32>(pixel.xy)),0.);
+    return atmosphere(vec2<i32>(pixel.xy));
 }
 @fragment fn preview(@builtin(position) pixel:vec4<f32>)->@location(0) vec4<f32>{
     let p=vec2<i32>(pixel.xy);
-    let visibility=1.-obscurance(p,textureLoad(sky,p,0).a);
+    let visibility=1.-obscurance(sampleEffects(p),textureLoad(sky,p,0).a);
     return vec4<f32>(vec3<f32>(visibility*visibility*visibility*1.65),1.);
 }

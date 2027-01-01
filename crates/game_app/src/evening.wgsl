@@ -267,8 +267,8 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         indirect=paint*fill*detail.a*(0.91+0.14*stain);
         return vec4<f32>(paint*light*detail.a*(0.91+0.14*stain)+gloss,1.);
     }
-    let d=distance(dir,sun);
-    let haze=mix(vec3<f32>(0.19,0.20,0.26),sunlight.rgb*0.62,exp(-3.*d));
+    let reflectionView=view.world_position.y<0.;
+    var terrain=false;
     var color=in.color.rgb;
 #ifdef BACKDROP
     if in.color.a<0.25 {
@@ -413,11 +413,20 @@ fn shade(in:VertexOutput) -> vec4<f32> {
         }
 #endif
 #endif
-        let fog=1.-exp(-0.008*max(0.,length(ray)-9.));
-        indirect*=1.-fog;
-        color=mix(color,haze,fog);
+        terrain=true;
+        // The reflection camera already renders at half resolution.
+        if reflectionView {
+            let haze=mix(vec3<f32>(0.19,0.20,0.26),sunlight.rgb*0.62,exp(-3.*distance(dir,sun)));
+            let fog=1.-exp(-0.008*max(0.,length(ray)-9.));
+            color=mix(color,haze,fog);
+        }
     }
-    let rain=select(0.16*drizzle(in.position.xy),0.,view.world_position.y<0.);
+    let rain=select(0.16*drizzle(in.position.xy),0.,reflectionView);
+    // Contact never exceeds 0.91. Reserve upper UNORM codes for fog
+    // classes and the amount of sharp rain layered over the terrain.
+    if terrain && contact==0. && !reflectionView {
+        contact=(233.+round(rain*125.))/255.;
+    }
     indirect*=1.-rain;
     return vec4<f32>(mix(color,vec3<f32>(0.82,0.84,0.91),rain),1.);
 #endif

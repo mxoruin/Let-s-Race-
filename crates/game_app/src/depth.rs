@@ -33,6 +33,7 @@ pub fn targets(f: &mut FragmentState) {
 struct Passes {
     layout: BindGroupLayout,
     merge: BindGroupLayout,
+    rebuild: BindGroupLayout,
     params: Buffer,
 }
 #[derive(Resource)]
@@ -52,17 +53,17 @@ pub(crate) struct Buffers {
 #[derive(Resource)]
 pub(crate) struct DebugAo(pub(crate) bool);
 pub(crate) fn merge_layout(device: &RenderDevice) -> BindGroupLayout {
-    let tex = || texture_2d(TextureSampleType::Float { filterable: false });
     device.create_bind_group_layout(
-        "ambient resolve",
-        &BindGroupLayoutEntries::sequential(
+        "ambient and fog resolve",
+        &BindGroupLayoutEntries::with_indices(
             ShaderStages::FRAGMENT,
             (
-                texture_depth_2d(),
-                tex(),
-                uniform_buffer_sized(false, None),
-                tex(),
-                tex(),
+                (2, uniform_buffer_sized(false, None)),
+                (
+                    4,
+                    texture_2d(TextureSampleType::Float { filterable: false }),
+                ),
+                (5, texture_2d(TextureSampleType::Uint)),
             ),
         ),
     )
@@ -96,7 +97,28 @@ fn prepare(
             ),
         );
         let merge = merge_layout(&device);
+        let rebuild = device.create_bind_group_layout(
+            "reconstruct fog and AO",
+            &BindGroupLayoutEntries::sequential(
+                ShaderStages::FRAGMENT,
+                (
+                    texture_depth_2d(),
+                    tex(),
+                    uniform_buffer_sized(false, None),
+                    tex(),
+                ),
+            ),
+        );
         let pipeline = |name: &'static str, bind: &BindGroupLayout, blend| {
+            let targets = vec![Some(ColorTargetState {
+                format: if name == "reconstruct" {
+                    TextureFormat::Rgba32Uint
+                } else {
+                    ViewTarget::TEXTURE_FORMAT_HDR
+                },
+                blend,
+                write_mask: ColorWrites::ALL,
+            })];
             cache.queue_render_pipeline(RenderPipelineDescriptor {
                 label: Some(name.into()),
                 layout: vec![bind.clone()],
@@ -105,11 +127,7 @@ fn prepare(
                     shader: AO,
                     shader_defs: vec![],
                     entry_point: name.into(),
-                    targets: vec![Some(ColorTargetState {
-                        format: ViewTarget::TEXTURE_FORMAT_HDR,
-                        blend,
-                        write_mask: ColorWrites::ALL,
-                    })],
+                    targets,
                 }),
                 primitive: default(),
                 depth_stencil: None,
@@ -125,8 +143,8 @@ fn prepare(
             (!debug.0).then_some(BlendState {
                 color: BlendComponent {
                     src_factor: BlendFactor::One,
-                    dst_factor: BlendFactor::One,
-                    operation: BlendOperation::ReverseSubtract,
+                    dst_factor: BlendFactor::OneMinusSrcAlpha,
+                    operation: BlendOperation::Add,
                 },
                 alpha: BlendComponent {
                     src_factor: BlendFactor::Zero,
@@ -135,21 +153,26 @@ fn prepare(
                 },
             }),
         );
-        commands.insert_resource(Ids(horizon, filter, pipeline("reconstruct", &merge, None)));
+        commands.insert_resource(Ids(
+            horizon,
+            filter,
+            pipeline("reconstruct", &rebuild, None),
+        ));
         let params = device.create_buffer(&BufferDescriptor {
             label: Some("AO view"),
-            size: 96,
+            size: 128,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         Passes {
             layout,
             merge,
+            rebuild,
             params,
         }
     });
     let clip = view.clip_from_view;
-    let mut data = [0f32; 24];
+    let mut data = [0f32; 32];
     data[..16].copy_from_slice(
         &view
             .world_from_view
@@ -160,7 +183,11 @@ fn prepare(
     let pose = lamps.map_or(Vec4::ZERO, |b| b.pose);
     let center =
         view.world_from_view.compute_matrix().inverse() * Vec4::new(pose.x, 0., pose.y, 1.);
-    data[20..].copy_from_slice(&center.to_array());
+    data[20..24].copy_from_slice(&center.to_array());
+    use crate::scenery::environment::{SUN, TINT};
+    let sun = view.world_from_view.rotation().inverse() * Vec3::from(SUN);
+    data[24..27].copy_from_slice(&sun.to_array());
+    data[28..31].copy_from_slice(&TINT);
     data[16..20].copy_from_slice(&[
         1. / clip.x_axis.x,
         1. / clip.y_axis.y,
@@ -197,22 +224,21 @@ fn prepare(
         &p.layout,
         &BindGroupEntries::sequential((depth.view(), &normal, p.params.as_entire_binding())),
     );
-    let filtered = make(ViewTarget::TEXTURE_FORMAT_HDR, 2);
-    let bind = |input: &TextureView| {
-        device.create_bind_group(
-            "bilateral",
-            &p.merge,
-            &BindGroupEntries::sequential((
-                depth.view(),
-                &normal,
-                p.params.as_entire_binding(),
-                input,
-                &sky,
-            )),
-        )
-    };
-    let reconstruct = bind(&raw);
-    let apply = bind(&filtered);
+    let filtered = make(TextureFormat::Rgba32Uint, 2);
+    let reconstruct = device.create_bind_group(
+        "bilateral",
+        &p.rebuild,
+        &BindGroupEntries::sequential((depth.view(), &normal, p.params.as_entire_binding(), &raw)),
+    );
+    let apply = device.create_bind_group(
+        "ambient and fog",
+        &p.merge,
+        &BindGroupEntries::with_indices((
+            (2, p.params.as_entire_binding()),
+            (4, &sky),
+            (5, &filtered),
+        )),
+    );
     commands.insert_resource(Buffers {
         reconstruct,
         filtered,
@@ -377,7 +403,7 @@ impl ViewNode for RaceOpaque {
         for (label, out, pipeline, group, load) in [
             ("GTAO", &b.raw, a, &b.read, false),
             (
-                "AO reconstruction",
+                "AO reconstruction and fog",
                 &b.filtered,
                 rebuild,
                 &b.reconstruct,
@@ -391,7 +417,7 @@ impl ViewNode for RaceOpaque {
                 true,
             ),
         ] {
-            // The direct path subtracts ambient loss in the ACES pass.
+            // The direct path composites AO and mist in the ACES pass.
             if load && world.contains_resource::<crate::resolve::Direct>() {
                 break;
             }

@@ -98,9 +98,13 @@ struct Output {
     let diffuse=albedo*(1.-metal)*(1.-fresnel)*(sky*detail.w+sun*max(dot(n,l),0.));
     let gloss=specular(n,v,l,rough,f0)*sun+reflection*fresnel*(1.-rough*0.8)*detail.w;
     let emission=in.color.rgb*in.color.w+vec3<f32>(1.6,1.22,0.74)*in.normal.w;
-    let haze=1.-exp(-0.0055*max(length(in.ray)-18.,0.));
-    let ambient=albedo*(1.-metal)*(1.-fresnel)*sky*detail.w*(1.-haze);
-    return lighting(vec4<f32>(mix(diffuse+gloss+emission,vec3<f32>(0.39,0.33,0.31),haze),1.),ambient,0.,in.normal.xyz);
+    var color=diffuse+gloss+emission;
+    if camera.eye.y<0. {
+        let haze=1.-exp(-0.0055*max(length(in.ray)-18.,0.));
+        color=mix(color,vec3<f32>(0.39,0.33,0.31),haze);
+    }
+    let ambient=albedo*(1.-metal)*(1.-fresnel)*sky*detail.w;
+    return lighting(vec4<f32>(color,1.),ambient,1.,in.normal.xyz);
 }
 
 struct Trail {
